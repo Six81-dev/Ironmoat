@@ -1,12 +1,43 @@
 import { PHASE } from './game.js';
+import { CONFIG } from './config.js';
+import { STAGE_COUNT } from './eras.js';
 
-const PHASE_INFO = {
-  [PHASE.MUSTER]: { name: 'Muster', hint: 'Click a keep to make it your home keep. A starter wall will be raised around it.' },
-  [PHASE.ARM]: { name: 'Arm', hint: 'Click inside your claimed (blue) land to place catapults. Enter to finish early.' },
-  [PHASE.SIEGE]: { name: 'Siege', hint: 'Aim and click to fire. Each click fires the next loaded catapult. Lead moving ships.' },
-  [PHASE.MEND]: { name: 'Mend', hint: 'Lay stone to close breaches and enclose more keeps. R or right-click rotates, click or Space drops.' },
-  [PHASE.OVER]: { name: 'Stage over', hint: '' },
+// What each era's weapon does, in a line, for the title screen and banners.
+const WEAPON_NOTES = {
+  catapult: 'Slow, high arc, short range. Stones splash a little.',
+  trebuchet: 'Very slow, long range. Each stone hits twice as hard.',
+  cannon: 'Flat, fast shots. Easier to hit moving ships.',
+  mortar: 'Steep lob. Shells burst over a 3 x 3 area, deadly to sappers.',
+  artillery: 'Fast shells, long range, two-shot bursts.',
+  missile: 'Slow launch, then homes on the ship nearest your aim.',
 };
+
+function phaseInfo(phase, era) {
+  const w = era.plural.toLowerCase();
+  const one = era.weapon.toLowerCase();
+  switch (phase) {
+    case PHASE.MUSTER:
+      return { name: 'Muster', hint: 'Click a keep to make it your home keep. A starter wall will be raised around it.' };
+    case PHASE.ARM:
+      return { name: 'Arm', hint: `Click inside your claimed (blue) land to place ${w}. Enter to finish early.` };
+    case PHASE.SIEGE:
+      return {
+        name: 'Siege',
+        hint:
+          era.id === 'missile'
+            ? 'Aim near a ship and click. A red ring shows the lock; the missile follows that ship.'
+            : `Aim and click to fire. Each click fires the next loaded ${one}. Lead moving ships.`,
+      };
+    case PHASE.MEND:
+      return { name: 'Mend', hint: 'Lay stone to close breaches and enclose more keeps. R or right-click rotates, click or Space drops.' };
+    default:
+      return { name: 'Stage over', hint: '' };
+  }
+}
+
+export function eraTitle(era) {
+  return `Era ${era.numeral} · ${era.age} · ${era.plural}`;
+}
 
 const HS_KEY = 'ironmoat.highscores.v1';
 
@@ -31,6 +62,8 @@ export function saveHighScore(entry) {
   return { list: top, rank: top.indexOf(entry) };
 }
 
+const SHIP_NAMES = { skiff: 'Skiff', barge: 'Troop barge', galley: 'Fire galley', flagship: 'Flagship' };
+
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const $ = (id) => document.getElementById(id);
 
@@ -43,6 +76,8 @@ export class UI {
       timer: $('timer-fill'),
       timerText: $('timer-text'),
       score: $('stat-score'),
+      stage: $('stat-stage'),
+      eraLabel: $('era-label'),
       sunk: $('stat-sunk'),
       wave: $('stat-wave'),
       keeps: $('stat-keeps'),
@@ -62,18 +97,46 @@ export class UI {
     this.lastPieceKey = '';
   }
 
-  showTitle(onStart) {
+  // Title screen with an era picker; locked eras are greyed out.
+  showTitle(unlocked, onStart) {
     this.renderScores($('title-scores'), loadHighScores(), -1);
     this.el.title.classList.remove('hidden');
     this.el.hud.classList.add('hidden');
+    const box = $('era-select');
+    const detail = $('era-detail');
+    box.innerHTML = '';
+    let chosen = unlocked;
+    const buttons = CONFIG.eras.map((era, i) => {
+      const b = document.createElement('button');
+      const stage = i + 1;
+      b.innerHTML = `<b>${era.numeral}</b>${era.weapon}`;
+      b.disabled = stage > unlocked;
+      b.title = b.disabled ? 'Clear the stage before it to unlock' : eraTitle(era);
+      b.addEventListener('click', () => select(stage));
+      box.appendChild(b);
+      return b;
+    });
+    const select = (stage) => {
+      chosen = stage;
+      buttons.forEach((b, i) => b.classList.toggle('sel', i + 1 === stage));
+      const era = CONFIG.eras[stage - 1];
+      detail.textContent = `Stage ${stage}: ${era.age} era. ${WEAPON_NOTES[era.id]}`;
+    };
+    select(unlocked);
     const btn = $('start-btn');
     const go = () => {
       btn.removeEventListener('click', go);
       this.el.title.classList.add('hidden');
       this.el.hud.classList.remove('hidden');
-      onStart();
+      onStart(chosen);
     };
     btn.addEventListener('click', go);
+  }
+
+  // Called when a new stage starts.
+  setStage(game) {
+    this.el.eraLabel.textContent = eraTitle(game.era);
+    this.el.stage.textContent = `${game.stage} / ${STAGE_COUNT}`;
   }
 
   setPaused(p) {
@@ -103,7 +166,8 @@ export class UI {
       switch (e.type) {
         case 'phase':
           if (e.phase === PHASE.ARM) {
-            this.banner('Arm', `${game.armLeft} catapult${game.armLeft === 1 ? '' : 's'} to place`, 1.6);
+            const what = game.armLeft === 1 ? game.era.weapon.toLowerCase() : game.era.plural.toLowerCase();
+            this.banner('Arm', `${game.armLeft} ${what} to place`, 1.6);
           } else if (e.phase === PHASE.SIEGE) this.banner('Siege!', 'Fire on the fleet', 1.6);
           else if (e.phase === PHASE.MEND) this.banner('Mend', 'Close the breaches', 1.6);
           break;
@@ -111,7 +175,13 @@ export class UI {
           this.toast('Home keep chosen. Walls raised.');
           break;
         case 'sink':
-          this.toast(`Ship sunk  +${fmt(e.points)}`, 'good');
+          this.toast(`${SHIP_NAMES[e.type] || 'Ship'} sunk  +${fmt(e.points)}`, 'good');
+          if (e.type === 'flagship') this.banner('Flagship sunk!', 'The enemy fleet is leaderless', 2.2);
+          break;
+        case 'flagship':
+          this.banner('Flagship sighted', 'It takes 12 hits and fires in volleys', 2.4);
+          break;
+        case 'scorched':
           break;
         case 'quota':
           this.banner('Fleet broken!', 'Make your last repairs', 2.2);
@@ -126,7 +196,7 @@ export class UI {
           this.toast('A keep was wrecked by sappers!', 'bad');
           break;
         case 'emplLost':
-          this.toast(e.why === 'unclaimed' ? 'Catapult lost: outside your walls' : 'Catapult destroyed', 'bad');
+          this.toast(e.why === 'unclaimed' ? `${game.era.weapon} lost: outside your walls` : `${game.era.weapon} destroyed`, 'bad');
           break;
         case 'wave':
           if (e.n > 1) this.toast(`Wave ${e.n}: ${e.count} more ships sighted`, 'bad');
@@ -147,7 +217,7 @@ export class UI {
   }
 
   update(game, dt) {
-    const info = PHASE_INFO[game.phase];
+    const info = phaseInfo(game.phase, game.era);
     this.el.phase.textContent = info.name;
     this.el.hint.textContent = info.hint;
     const len = game.phaseLength || 1;
@@ -160,9 +230,16 @@ export class UI {
     this.el.wave.textContent = `${game.wavesSpawned} / ${game.cfg.fleet.waves}`;
     this.el.keeps.textContent = `${game.heldKeeps().length} / ${game.keeps.length}`;
     let extra = '';
-    if (game.phase === PHASE.ARM) extra = `Catapults to place: ${game.armLeft}`;
+    if (game.phase === PHASE.ARM) extra = `${game.era.plural} to place: ${game.armLeft}`;
     else if (game.phase === PHASE.SIEGE) extra = `Loaded: ${game.readyCount()} / ${game.emplacements.length} · Ships afloat: ${game.shipsAfloat()}`;
-    else if (game.phase === PHASE.MEND && game.sappers.length) extra = `Sappers ashore: ${game.sappers.length}`;
+    else if (game.phase === PHASE.MEND) {
+      const bits = [];
+      if (game.sappers.length) bits.push(`Sappers ashore: ${game.sappers.length}`);
+      let burnt = 0;
+      for (let i = 0; i < game.scorch.length; i++) if (game.scorch[i]) burnt++;
+      if (burnt) bits.push(`Scorched tiles: ${burnt}`);
+      extra = bits.join(' · ');
+    }
     this.el.extra.textContent = extra;
 
     const mend = game.phase === PHASE.MEND && game.piece;
@@ -182,25 +259,35 @@ export class UI {
     }
   }
 
-  showGameOver(game, onRestart) {
-    const entry = { score: game.score, result: game.result, date: new Date().toISOString().slice(0, 10) };
-    const { list, rank } = saveHighScore(entry);
-    $('over-title').textContent = game.result === 'won' ? 'The coast holds!' : 'The keeps have fallen';
-    $('over-sub').textContent =
-      game.result === 'won'
-        ? 'The catapult era is yours. Later eras will bring heavier guns and stronger fleets.'
-        : 'No keep was enclosed at the end of Mend.';
+  // End-of-stage card. `opts`: { title, sub, primary: [label, fn], secondary?: [label, fn], record? }
+  // When `record` is set the run is over and its score goes on the high-score table.
+  showOver(game, opts) {
+    let list = loadHighScores();
+    let rank = -1;
+    if (opts.record) {
+      const entry = { score: game.score, result: opts.record, era: game.era.numeral, date: new Date().toISOString().slice(0, 10) };
+      ({ list, rank } = saveHighScore(entry));
+    }
+    $('over-title').textContent = opts.title;
+    $('over-sub').innerHTML = opts.sub;
     $('over-score').textContent = fmt(game.score);
-    $('over-stats').textContent = `Ships sunk ${game.sunk} · Sappers stopped ${game.sappersKilled} · Rounds ${game.round}`;
+    $('over-stats').textContent = `Stage ${game.stage} · Ships sunk ${game.sunk} · Sappers stopped ${game.sappersKilled} · Rounds ${game.round}`;
+    $('over-scores-box').classList.toggle('hidden', !opts.record);
     this.renderScores($('over-scores'), list, rank);
     this.el.over.classList.remove('hidden');
-    const btn = $('restart-btn');
-    const go = () => {
-      btn.removeEventListener('click', go);
+    const primary = $('restart-btn');
+    const secondary = $('over-secondary');
+    primary.textContent = opts.primary[0];
+    secondary.classList.toggle('hidden', !opts.secondary);
+    if (opts.secondary) secondary.textContent = opts.secondary[0];
+    const done = (fn) => () => {
+      primary.onclick = null;
+      secondary.onclick = null;
       this.el.over.classList.add('hidden');
-      onRestart();
+      fn();
     };
-    btn.addEventListener('click', go);
+    primary.onclick = done(opts.primary[1]);
+    secondary.onclick = opts.secondary ? done(opts.secondary[1]) : null;
   }
 
   renderScores(el, list, highlight) {
@@ -212,7 +299,9 @@ export class UI {
     list.forEach((s, i) => {
       const li = document.createElement('li');
       if (i === highlight) li.className = 'mine';
-      li.textContent = `${fmt(s.score)} · ${s.result === 'won' ? 'held' : 'fell'} · ${s.date}`;
+      let how = s.result === 'won' ? 'held' : 'fell';
+      if (s.era) how = s.result === 'won' ? 'campaign won' : `fell in Era ${s.era}`;
+      li.textContent = `${fmt(s.score)} · ${how} · ${s.date}`;
       el.appendChild(li);
     });
   }

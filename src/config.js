@@ -20,15 +20,212 @@ export const CONFIG = {
   // Emplacements granted per Arm phase.
   arm: { firstArm: 3, homeKeep: 2, otherKeep: 1 },
 
-  // Era 1, Ancient: the catapult.
-  catapult: {
-    range: 16,
-    flightBase: 0.9,
-    flightPerTile: 0.09,
-    splash: 1.0, // radius in tiles
-    hp: 3,
-    apexBase: 2.5,
-    apexPerTile: 0.3,
+  // One weapon per era. Shots are ballistic: flight time grows with range, and an
+  // emplacement reloads only after its shot lands (plus `reload` seconds).
+  weapons: {
+    catapult: {
+      range: 16,
+      flightBase: 0.9,
+      flightPerTile: 0.09,
+      apexBase: 2.5,
+      apexPerTile: 0.3,
+      splash: 1.0, // radius in tiles
+      damage: 1,
+      reload: 0,
+      hp: 3,
+    },
+    trebuchet: {
+      range: 24,
+      flightBase: 1.3,
+      flightPerTile: 0.1,
+      apexBase: 4,
+      apexPerTile: 0.35,
+      splash: 0.8,
+      damage: 2, // heavy hit
+      reload: 1.2,
+      hp: 3,
+    },
+    cannon: {
+      range: 20,
+      flightBase: 0.35,
+      flightPerTile: 0.045,
+      apexBase: 0.6,
+      apexPerTile: 0.08,
+      splash: 0.7,
+      damage: 1,
+      reload: 0.3,
+      hp: 4,
+    },
+    mortar: {
+      range: 18,
+      flightBase: 1.4,
+      flightPerTile: 0.06,
+      apexBase: 6,
+      apexPerTile: 0.2,
+      splash: 1.5, // covers a 3 x 3 block, good against sappers
+      damage: 1,
+      reload: 0.4,
+      hp: 4,
+    },
+    artillery: {
+      range: 26,
+      flightBase: 0.3,
+      flightPerTile: 0.03,
+      apexBase: 0.8,
+      apexPerTile: 0.1,
+      splash: 0.7,
+      damage: 1,
+      reload: 0.6,
+      hp: 5,
+      burst: 2, // shots per trigger pull
+      burstGap: 0.18, // seconds between shots in a burst
+      burstSpread: 0.6, // tiles of scatter on follow-up shots
+    },
+    missile: {
+      range: 30,
+      flightBase: 1.1,
+      flightPerTile: 0.045,
+      apexBase: 2,
+      apexPerTile: 0.05,
+      splash: 0.8,
+      damage: 2,
+      reload: 0.8,
+      hp: 5,
+      lockRadius: 4, // locks onto the ship nearest the reticle within this many tiles
+      homing: 5, // tiles per second the aim point can chase its target
+    },
+  },
+
+  // The campaign: one stage per era, in order. Stage values scale the base
+  // numbers in this file (fleet, ships, timers, pieces) as the eras advance.
+  eras: [
+    {
+      id: 'catapult',
+      numeral: 'I',
+      age: 'Ancient',
+      weapon: 'Catapult',
+      plural: 'Catapults',
+      extraWaves: 0,
+      extraShips: 0,
+      mendCut: 0,
+      keepCount: 6,
+      coastWobble: 4,
+      bargeScale: 1,
+      galleyChance: 0,
+      armouredChance: 0,
+      flagship: false,
+      shipSpeed: 1,
+      shipFire: 1,
+      shotFlight: 1,
+      pieces: { 1: 15, 2: 25, 3: 40, 4: 20 },
+    },
+    {
+      id: 'trebuchet',
+      numeral: 'II',
+      age: 'Medieval',
+      weapon: 'Trebuchet',
+      plural: 'Trebuchets',
+      extraWaves: 0,
+      extraShips: 0,
+      mendCut: 1,
+      keepCount: 6,
+      coastWobble: 4.5,
+      bargeScale: 1.3,
+      galleyChance: 0,
+      armouredChance: 0,
+      flagship: false,
+      shipSpeed: 1.05,
+      shipFire: 0.95,
+      shotFlight: 1,
+      pieces: { 1: 10, 2: 20, 3: 40, 4: 30 },
+    },
+    {
+      id: 'cannon',
+      numeral: 'III',
+      age: 'Gunpowder',
+      weapon: 'Cannon',
+      plural: 'Cannons',
+      extraWaves: 1,
+      extraShips: 1,
+      mendCut: 2,
+      keepCount: 5,
+      coastWobble: 5,
+      bargeScale: 1.1,
+      galleyChance: 0.2,
+      armouredChance: 0,
+      flagship: false,
+      shipSpeed: 1.1,
+      shipFire: 0.9,
+      shotFlight: 0.85,
+      pieces: { 1: 8, 2: 17, 3: 35, 4: 30, 5: 10 },
+    },
+    {
+      id: 'mortar',
+      numeral: 'IV',
+      age: 'Early modern',
+      weapon: 'Mortar',
+      plural: 'Mortars',
+      extraWaves: 1,
+      extraShips: 1,
+      mendCut: 3,
+      keepCount: 5,
+      coastWobble: 5.5,
+      bargeScale: 1.2,
+      galleyChance: 0.25,
+      armouredChance: 0.3,
+      flagship: false,
+      shipSpeed: 1.15,
+      shipFire: 0.85,
+      shotFlight: 0.8,
+      pieces: { 1: 5, 2: 15, 3: 30, 4: 35, 5: 15 },
+    },
+    {
+      id: 'artillery',
+      numeral: 'V',
+      age: 'Industrial',
+      weapon: 'Field artillery',
+      plural: 'Field guns',
+      extraWaves: 2,
+      extraShips: 2,
+      mendCut: 4,
+      keepCount: 4,
+      coastWobble: 6,
+      bargeScale: 1.2,
+      galleyChance: 0.3,
+      armouredChance: 0.45,
+      flagship: false,
+      shipSpeed: 1.25,
+      shipFire: 0.8,
+      shotFlight: 0.65,
+      pieces: { 1: 5, 2: 12, 3: 28, 4: 35, 5: 20 },
+    },
+    {
+      id: 'missile',
+      numeral: 'VI',
+      age: 'Modern',
+      weapon: 'Guided missile',
+      plural: 'Missile launchers',
+      extraWaves: 2,
+      extraShips: 2,
+      mendCut: 5,
+      keepCount: 4,
+      coastWobble: 6,
+      bargeScale: 1.2,
+      galleyChance: 0.35,
+      armouredChance: 0.6,
+      flagship: true,
+      shipSpeed: 1.35,
+      shipFire: 0.75,
+      shotFlight: 0.55,
+      pieces: { 1: 5, 2: 10, 3: 25, 4: 35, 5: 25 },
+    },
+  ],
+
+  campaign: {
+    quotaStep: 4, // extra ships to sink per stage
+    retries: 3, // per campaign
+    retryFirstArm: 4,
+    retryScorchRounds: 2,
   },
 
   fleet: {
@@ -45,13 +242,18 @@ export const CONFIG = {
   ships: {
     skiff: { hits: 2, speed: 0.85, fireMin: 5, fireMax: 8, range: 13, firstShot: [2, 6] },
     barge: { hits: 3, speed: 0.7, sappers: 3 },
+    galley: { hits: 5, speed: 0.6, fireMin: 6, fireMax: 9, range: 14, firstShot: [3, 7], scorch: true },
+    flagship: { hits: 12, speed: 0.45, fireMin: 5, fireMax: 7, range: 18, firstShot: [2, 4], volley: 3 },
   },
+
+  // Fire-galley hits burn tiles. Scorch blocks building and fades after this many rounds.
+  scorch: { rounds: 3 },
 
   shipShot: { flight: 1.6, missChance: 0.25, apex: 1.5 },
 
   sapper: { stepTime: 1.1, digTime: 2.5, wreckTime: 3, wallCost: 6 },
 
-  // Stone piece sizes and their weights for stage 1 (small pieces dominate).
+  // Stone piece sizes and their weights. Each era replaces these (see eras[].pieces).
   pieces: { weights: { 1: 15, 2: 25, 3: 40, 4: 20 } },
 
   score: {
@@ -64,5 +266,4 @@ export const CONFIG = {
     stageClear: 5000,
   },
 
-  stage: 1,
 };

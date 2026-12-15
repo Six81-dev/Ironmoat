@@ -1,10 +1,15 @@
 import { Game, PHASE } from './game.js';
 import { WorldView } from './render/world.js';
-import { UI } from './ui.js';
+import { UI, eraTitle } from './ui.js';
 import { Input } from './input.js';
+import { CONFIG } from './config.js';
+import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
+// ?era=N opens eras up to N on the title screen (for trying later weapons).
+const eraParam = Number(params.get('era'));
+if (eraParam >= 1) unlockStage(Math.min(STAGE_COUNT, Math.floor(eraParam)));
 
 const view = new WorldView(document.getElementById('app'));
 const ui = new UI();
@@ -19,23 +24,85 @@ const input = new Input(view, {
 
 let game;
 let overShown = false;
+// The run in progress: which stage, the score it began with, and retries left.
+const campaign = { stage: 1, startScore: 0, retries: CONFIG.campaign.retries, seed: 0 };
 
-function newGame(seed) {
-  game = new Game({ seed: seed ?? (Math.random() * 2 ** 32) >>> 0 });
+const randomSeed = () => (Math.random() * 2 ** 32) >>> 0;
+
+function startStage({ stage, score, retry = false, seed }) {
+  campaign.stage = stage;
+  campaign.startScore = score;
+  campaign.seed = seed;
+  game = new Game({ seed, stage, score, retry });
   overShown = false;
+  paused = false;
   view.setGame(game);
   input.setGame(game);
-  if (params.has('debug')) window.ironmoat = { game, view };
-}
-
-newGame(seedParam !== null ? Number(seedParam) : undefined);
-
-function begin() {
+  ui.setStage(game);
+  if (params.has('debug')) window.ironmoat = { game, view, campaign };
   input.enabled = true;
-  ui.banner('Muster', 'Choose your home keep', 2.5);
+  const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · choose your home keep`;
+  ui.banner(eraTitle(game.era), sub, 3);
 }
 
-ui.showTitle(begin);
+function newCampaign(stage) {
+  campaign.retries = CONFIG.campaign.retries;
+  const first = seedParam !== null && stage === 1 ? Number(seedParam) : randomSeed();
+  startStage({ stage, score: 0, seed: first });
+}
+
+function toTitle() {
+  input.enabled = false;
+  ui.showTitle(loadUnlocked(), newCampaign);
+}
+
+function stageOver() {
+  input.enabled = false;
+  const g = game;
+  if (g.result === 'won') {
+    if (g.stage < STAGE_COUNT) {
+      const next = eraFor(g.stage + 1);
+      const fresh = unlockStage(g.stage + 1);
+      ui.showOver(g, {
+        title: `Era ${g.era.numeral} held!`,
+        sub: `${fresh ? '<span class="unlock">Unlocked:</span> ' : 'Next: '}Era ${next.numeral}, ${next.age}. Your arsenal becomes ${next.plural.toLowerCase()}, and the fleet modernizes with you.`,
+        primary: [`On to Era ${next.numeral}`, () => startStage({ stage: g.stage + 1, score: g.score, seed: randomSeed() })],
+      });
+    } else {
+      ui.showOver(g, {
+        title: 'The coast holds through every era!',
+        sub: 'From catapults to guided missiles, the keeps never fell. Campaign won.',
+        primary: ['Play again', toTitle],
+        record: 'won',
+      });
+    }
+  } else if (campaign.retries > 0) {
+    ui.showOver(g, {
+      title: 'The keeps have fallen',
+      sub: `No keep was enclosed at the end of Mend. Retry this stage with 4 ${g.era.plural.toLowerCase()} on the first Arm and faster-fading scorch (${campaign.retries} ${campaign.retries === 1 ? 'retry' : 'retries'} left).`,
+      primary: ['Retry stage', () => {
+        campaign.retries--;
+        startStage({ stage: g.stage, score: campaign.startScore, retry: true, seed: campaign.seed });
+      }],
+      secondary: ['End campaign', () => {
+        ui.showOver(g, { title: 'Campaign ended', sub: `You reached Era ${g.era.numeral}.`, primary: ['Play again', toTitle], record: 'lost' });
+      }],
+    });
+  } else {
+    ui.showOver(g, {
+      title: 'The keeps have fallen',
+      sub: `No retries left. You reached Era ${g.era.numeral}, ${g.era.age}.`,
+      primary: ['Play again', toTitle],
+      record: 'lost',
+    });
+  }
+}
+
+// A quiet map behind the title screen.
+game = new Game({ seed: seedParam !== null ? Number(seedParam) : randomSeed() });
+view.setGame(game);
+input.setGame(game);
+toTitle();
 
 let last = performance.now();
 function frame(now) {
@@ -50,13 +117,7 @@ function frame(now) {
   ui.update(game, dt);
   if (game.phase === PHASE.OVER && !overShown) {
     overShown = true;
-    setTimeout(() => {
-      input.enabled = false;
-      ui.showGameOver(game, () => {
-        newGame();
-        begin();
-      });
-    }, 1500);
+    setTimeout(stageOver, 1500);
   }
   requestAnimationFrame(frame);
 }

@@ -16,7 +16,7 @@ export const COLORS = {
   water: 0x2a6f9a,
 };
 
-const mat = (color, opts = {}) =>
+export const mat = (color, opts = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.05, flatShading: true, ...opts });
 
 export const MATS = {
@@ -37,7 +37,7 @@ export const MATS = {
   enemyAmmo: mat(0x2e2c2a),
 };
 
-function part(geo, material, x = 0, y = 0, z = 0) {
+export function part(geo, material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, material);
   m.position.set(x, y, z);
   m.castShadow = true;
@@ -45,7 +45,7 @@ function part(geo, material, x = 0, y = 0, z = 0) {
   return m;
 }
 
-const boxPart = (w, h, d, material, x, y, z) => part(new THREE.BoxGeometry(w, h, d), material, x, y, z);
+export const boxPart = (w, h, d, material, x, y, z) => part(new THREE.BoxGeometry(w, h, d), material, x, y, z);
 
 // Wall unit: a 1x1 block with merlons, merged into one geometry for instancing.
 export function wallGeometry() {
@@ -138,14 +138,14 @@ export function makeCatapult() {
   return { group: g, turret, arm, stone };
 }
 
-function hullGeometry(points, depth) {
+export function hullGeometry(points, depth) {
   const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
   geo.rotateX(-Math.PI / 2);
   return geo;
 }
 
-function sail(width, height, material) {
+export function sail(width, height, material) {
   const geo = new THREE.PlaneGeometry(width, height, 4, 4);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -158,80 +158,6 @@ function sail(width, height, material) {
   const m = new THREE.Mesh(geo, material);
   m.castShadow = true;
   return m;
-}
-
-// Skiff: a small raiding galley with a sail and a bow thrower. Bow faces +x.
-export function makeSkiff() {
-  const g = new THREE.Group();
-  const hull = part(
-    hullGeometry(
-      [
-        [-0.75, -0.28],
-        [0.45, -0.3],
-        [0.88, 0],
-        [0.45, 0.3],
-        [-0.75, 0.28],
-      ],
-      0.32,
-    ),
-    MATS.hull,
-    0,
-    -0.15,
-    0,
-  );
-  g.add(hull);
-  g.add(boxPart(1.15, 0.04, 0.48, MATS.wood, -0.1, 0.18, 0));
-  g.add(part(new THREE.CylinderGeometry(0.035, 0.04, 1.25, 6), MATS.woodDark, -0.05, 0.78, 0));
-  const s = sail(0.62, 0.7, MATS.sailEnemy);
-  s.position.set(0.0, 0.9, 0);
-  g.add(s);
-  g.add(boxPart(0.22, 0.14, 0.26, MATS.woodDark, 0.5, 0.27, 0));
-  g.add(boxPart(0.3, 0.05, 0.05, MATS.wood, 0.62, 0.36, 0));
-  return g;
-}
-
-// Troop barge: broad, flat, crowded with sappers. Bow faces +x.
-export function makeBarge() {
-  const g = new THREE.Group();
-  g.add(
-    part(
-      hullGeometry(
-        [
-          [-0.9, -0.45],
-          [0.65, -0.45],
-          [0.95, -0.2],
-          [0.95, 0.2],
-          [0.65, 0.45],
-          [-0.9, 0.45],
-        ],
-        0.3,
-      ),
-      MATS.hullDark,
-      0,
-      -0.15,
-      0,
-    ),
-  );
-  g.add(boxPart(1.6, 0.04, 0.78, MATS.wood, -0.05, 0.16, 0));
-  g.add(part(new THREE.CylinderGeometry(0.035, 0.04, 0.95, 6), MATS.woodDark, -0.4, 0.62, 0));
-  const s = sail(0.7, 0.5, MATS.sailEnemy);
-  s.position.set(-0.4, 0.75, 0);
-  g.add(s);
-  const ramp = boxPart(0.08, 0.36, 0.6, MATS.wood, 0.9, 0.3, 0);
-  ramp.rotation.z = -0.25;
-  g.add(ramp);
-  const troops = new THREE.Group();
-  for (const [x, z] of [
-    [0.1, -0.2],
-    [0.1, 0.2],
-    [0.45, -0.18],
-    [0.45, 0.18],
-  ]) {
-    troops.add(part(new THREE.CylinderGeometry(0.07, 0.08, 0.2, 6), MATS.tunic, x, 0.28, z));
-    troops.add(part(new THREE.SphereGeometry(0.065, 8, 6), MATS.iron, x, 0.43, z));
-  }
-  g.add(troops);
-  return { group: g, troops };
 }
 
 // Sapper: a foot soldier with a pick. About half a tile tall.
@@ -260,8 +186,3 @@ export function makeBonusPlot() {
   g.add(gem);
   return { group: g, gem };
 }
-
-export const projectileGeos = {
-  player: new THREE.DodecahedronGeometry(0.17),
-  enemy: new THREE.DodecahedronGeometry(0.11),
-};
