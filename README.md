@@ -10,9 +10,9 @@ code from primitives. There are no model or texture files.
 
 ## Status
 
-Step 1: a playable core loop for one stage in the catapult era (Era I, Ancient).
-Later eras, fire galleys, the flagship, the campaign, retries, audio and versus
-mode come in later steps.
+Step 2: a six-stage campaign. Each stage is one era with its own weapon, and
+the enemy fleet modernizes and toughens as the eras advance. Polish, extra maps,
+audio, hosting and versus mode come in later steps.
 
 ## Play online
 
@@ -27,21 +27,55 @@ npm test         # rules tests (enclosure, map, pieces, phase loop)
 npm run build    # static build in dist/, works from any folder
 ```
 
-Add `?seed=123` to the URL to replay a map. Add `?debug` to expose the game as
-`window.ironmoat` in the console.
+Add `?seed=123` to the URL to replay the first map. Add `?era=6` (or `#era6`) to unlock
+eras up to that number on the title screen without clearing the stages before it.
+Add `?debug` to expose the game as `window.ironmoat` in the console.
+
+## The campaign
+
+Six stages, one per era, each on a fresh map. Sink the stage's quota of ships
+(10, then 4 more per stage) to clear it, unlock the next era and carry your
+score forward. Unlocked eras are remembered in the browser, and the title screen
+lets you start a new campaign from any unlocked era. A lost stage can be retried
+(3 retries per campaign) with 4 weapons on the first Arm and scorch that fades
+faster.
+
+| Era | Weapon | How it plays |
+| --- | --- | --- |
+| I Ancient | Catapult | Slow, high arc, short range, small splash |
+| II Medieval | Trebuchet | Very slow, long range, each stone hits for 2 |
+| III Gunpowder | Cannon | Flat, fast shots |
+| IV Early modern | Mortar | Steep lob, 3 x 3 burst that clears sappers |
+| V Industrial | Field artillery | Fast shells, long range, 2-shot bursts |
+| VI Modern | Guided missile | Locks onto the ship nearest the aim point and homes in |
+
+The fleet keeps its roles but changes its look each era, from oared sail boats
+to cogs, gun-ported sailing ships, steam ironclads and steel warships. Later
+stages bring more waves and ships, faster ships that fire more often, larger
+stone pieces (5-tile shapes from Era III), a shorter Mend (20 s down to 15 s)
+and fewer keeps (6 down to 4).
+
+| Ship | Hits | Role | From |
+| --- | --- | --- | --- |
+| Skiff | 2 | Shoots walls | Era I |
+| Troop barge | 3 | Lands sappers on diagonal shore | Era I |
+| Fire galley | 5 | Shots leave scorch: no building for 3 rounds | Era III |
+| Armoured variants | +1 | Same roles, tougher (iron plating) | Era IV |
+| Flagship | 12 | Fires 3-shot volleys; sails with the second wave | Era VI |
+
 
 ## How a stage plays
 
 1. **Muster.** Click a keep to make it your home keep. A starter wall is raised around it.
-2. **Arm** (10 s). Place 2x2 catapults on claimed (blue-tinted) land. The first Arm gives 3; later the home keep gives 2 and each other held keep gives 1. Enter ends Arm early.
-3. **Siege** (25 s). Aim and click to fire. Each click fires the next loaded catapult in range. A catapult reloads when its stone lands, and stones arc, so lead moving ships. Skiffs knock holes in your walls. Troop barges land sappers on diagonal stretches of shore.
-4. **Mend** (20 s). Lay stone pieces (1 to 4 tiles) to close breaches and enclose more keeps. A gold outline shows what a drop would enclose. The current and next piece are shown on the right.
+2. **Arm** (10 s). Place 2x2 weapons on claimed (blue-tinted) land. The first Arm gives 3; later the home keep gives 2 and each other held keep gives 1. Enter ends Arm early.
+3. **Siege** (25 s). Aim and click to fire. Each click fires the next loaded weapon in range. A weapon reloads when its shot lands, and shots arc, so lead moving ships (guided missiles are the exception). Skiffs knock holes in your walls. Troop barges land sappers on diagonal stretches of shore.
+4. **Mend** (20 s). Lay stone pieces (1 to 5 tiles) to close breaches and enclose more keeps. A gold outline shows what a drop would enclose. The current and next piece are shown on the right.
 
 At the end of Mend the game checks which land is enclosed (4-way flood fill
-from the map edge and the sea, so a diagonal gap is a breach). Catapults outside
+from the map edge and the sea, so a diagonal gap is a breach). Weapons outside
 your walls are lost and sappers walled in are destroyed.
 
-- **Win:** sink 10 ships. The stage ends after the following Mend.
+- **Win:** sink the stage's quota. The stage ends after the following Mend.
 - **Lose:** no keep enclosed at the end of a Mend.
 
 Sappers walk toward the nearest keep. During Siege they dig through walls and
@@ -55,8 +89,8 @@ can wreck a keep they reach. Shoot them, or wall them in.
 | Kill a sapper | 50 |
 | Each keep held at end of Mend | 500 (home keep 1,000) |
 | Each claimed tile at end of Mend | 5 |
-| Bonus plot (gold gem) enclosed with no sapper on it | 2,000 |
-| Stage clear | 5,000 |
+| Bonus plot (gold gem) enclosed with no sapper or scorch on it | 2,000 |
+| Stage clear | 5,000 x stage number |
 
 High scores are kept in the browser's local storage.
 
@@ -65,7 +99,7 @@ High scores are kept in the browser's local storage.
 | Input | Action |
 | --- | --- |
 | Mouse | Move the cursor, reticle or stone piece |
-| Left click | Choose keep, place catapult, fire, or drop stone |
+| Left click | Choose keep, place weapon, fire, or drop stone |
 | Right click or R | Rotate stone piece |
 | Space | Drop stone piece |
 | Enter | End Arm early |
@@ -76,12 +110,15 @@ High scores are kept in the browser's local storage.
 
 | File | What it does |
 | --- | --- |
-| `src/config.js` | Every tunable number (timers, ranges, fleet, scoring) |
+| `src/config.js` | Every tunable number (timers, weapons, eras, fleet, scoring) |
+| `src/eras.js` | Per-stage config scaling and era unlocks |
 | `src/map.js` | Seeded coastline map: sea, sand, rock, keeps, bonus plots, landing sites |
 | `src/enclosure.js` | The enclosure rule (flood fill) |
 | `src/pieces.js` | Stone piece shapes and rotation |
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
-| `src/render/models.js` | Procedural models |
+| `src/render/models.js` | Procedural models (keeps, walls, catapult, sappers) |
+| `src/render/weapons.js` | Era weapon and projectile models |
+| `src/render/fleet.js` | Era-styled enemy ships |
 | `src/render/world.js` | Three.js scene that mirrors the game state |
 | `src/render/effects.js` | Pooled particle bursts |
 | `src/ui.js`, `src/input.js`, `src/main.js` | HUD, mouse and keyboard, main loop |

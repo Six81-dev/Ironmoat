@@ -4,6 +4,7 @@ import { generateMap } from './map.js';
 import { computeClaim } from './enclosure.js';
 import { randomPiece, rotateCells } from './pieces.js';
 import { T, S, DIR4 } from './grid.js';
+import { stageConfig } from './eras.js';
 
 export const PHASE = {
   MUSTER: 'muster',
@@ -30,8 +31,14 @@ const HEADINGS = [
 // Game holds the whole simulation and knows nothing about rendering. The view
 // reads its state each frame and drains `events` for effects and sounds.
 export class Game {
-  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG } = {}) {
+  // `cfg` is the base config; the stage's era scales it (see eras.js).
+  // `score` carries over between stages, and `retry` applies the retry perks.
+  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false } = {}) {
+    cfg = stageConfig(cfg, stage, { retry });
     this.cfg = cfg;
+    this.era = cfg.era;
+    this.weapon = cfg.weapon;
+    this.retry = retry;
     this.seed = seed >>> 0;
     this.rng = makeRng(this.seed ^ 0x9e3779b9);
     this.map = generateMap(this.seed, cfg);
@@ -41,6 +48,8 @@ export class Game {
     this.structures = new Uint8Array(n);
     this.owner = new Int32Array(n).fill(-1);
     this.claimed = new Uint8Array(n);
+    this.scorch = new Uint8Array(n); // rounds of burn left on each tile
+    this.scorchVersion = 0;
     this.structVersion = 0;
     this.claimVersion = 0;
 
@@ -71,8 +80,10 @@ export class Game {
     this.phaseTime = 0;
     this.phaseLength = 0;
     this.round = 0;
-    this.stage = cfg.stage;
-    this.score = 0;
+    this.stage = stage;
+    this.score = score;
+    this.startScore = score;
+    this.flagshipSpawned = false;
     this.sunk = 0;
     this.sappersKilled = 0;
     this.wavesSpawned = 0;
@@ -113,6 +124,11 @@ export class Game {
     if (!this.inBounds(tx, ty)) return null;
     const i = this.idx(tx, ty);
     return this.structures[i] === S.KEEP ? this.keeps[this.owner[i]] : null;
+  }
+
+  setScorch(i, rounds) {
+    this.scorch[i] = rounds;
+    this.scorchVersion++;
   }
 
   sapperAt(x, y) {
@@ -214,7 +230,7 @@ export class Game {
         const ty = y + dy;
         if (!this.inBounds(tx, ty)) return false;
         const i = this.idx(tx, ty);
-        if (!this.claimed[i] || this.structures[i] !== S.NONE) return false;
+        if (!this.claimed[i] || this.structures[i] !== S.NONE || this.scorch[i]) return false;
         if (this.sapperAt(tx, ty)) return false;
       }
     }
@@ -227,8 +243,12 @@ export class Game {
       id: this.nextId++,
       x,
       y,
-      hp: this.cfg.catapult.hp,
+      kind: this.era.id,
+      hp: this.weapon.hp,
+      maxHp: this.weapon.hp,
       ready: true,
+      inFlight: 0,
+      reloadLeft: 0,
       facing: -Math.PI / 2,
     };
     this.emplacements.push(e);
@@ -243,11 +263,12 @@ export class Game {
   endArm() {
     if (this.phase !== PHASE.ARM) return;
     if (this.wavesSpawned === 0) this.spawnWave();
-    for (const e of this.emplacements) e.ready = true;
-    for (const s of this.ships) {
-      const [a, b] = this.cfg.ships.skiff.firstShot;
-      s.fireTimer = this.rng.range(a, b);
+    for (const e of this.emplacements) {
+      e.ready = true;
+      e.inFlight = 0;
+      e.reloadLeft = 0;
     }
+    for (const s of this.ships) this.armShip(s);
     this.enterPhase(PHASE.SIEGE, this.cfg.timers.siege);
   }
 
@@ -264,13 +285,30 @@ export class Game {
       const e = this.emplacements[(this.fireRotation + k) % n];
       if (!e.ready) continue;
       const [cx, cy] = this.emplacementCenter(e);
-      if (Math.hypot(fx - cx, fy - cy) <= this.cfg.catapult.range) return e;
+      if (Math.hypot(fx - cx, fy - cy) <= this.weapon.range) return e;
     }
     return null;
   }
 
   readyCount() {
     return this.emplacements.filter((e) => e.ready).length;
+  }
+
+  // Guided missiles lock onto the afloat ship nearest the aim point.
+  lockTarget(fx, fy) {
+    const r = this.weapon.lockRadius;
+    if (!r) return null;
+    let best = null;
+    let bestD = r;
+    for (const s of this.ships) {
+      if (s.sinking > 0) continue;
+      const d = Math.hypot(s.x - fx, s.y - fy);
+      if (d <= bestD) {
+        best = s;
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   fire(fx, fy) {
@@ -280,46 +318,111 @@ export class Game {
       this.emit('noShot', { x: fx, y: fy, reason: this.readyCount() ? 'range' : 'reload' });
       return false;
     }
-    const c = this.cfg.catapult;
+    const w = this.weapon;
     const [cx, cy] = this.emplacementCenter(e);
-    const d = Math.hypot(fx - cx, fy - cy);
+    const lock = this.lockTarget(fx, fy);
+    const burst = w.burst || 1;
     e.ready = false;
+    e.inFlight = burst;
     e.facing = Math.atan2(fy - cy, fx - cx);
     this.fireRotation = (this.emplacements.indexOf(e) + 1) % this.emplacements.length;
-    const p = {
-      id: this.nextId++,
-      owner: 'player',
-      emplId: e.id,
-      x0: cx,
-      y0: cy,
-      z0: 0.9,
-      x1: fx,
-      y1: fy,
-      t: 0,
-      dur: c.flightBase + d * c.flightPerTile,
-      apex: c.apexBase + d * c.apexPerTile,
-    };
-    this.projectiles.push(p);
-    this.emit('fire', { emplId: e.id, x: cx, y: cy, tx: fx, ty: fy });
+    for (let k = 0; k < burst; k++) {
+      let tx = fx;
+      let ty = fy;
+      if (k > 0) {
+        const a = this.rng.range(0, Math.PI * 2);
+        const r = this.rng.range(0, w.burstSpread || 0);
+        tx += Math.cos(a) * r;
+        ty += Math.sin(a) * r;
+      }
+      const d = Math.hypot(tx - cx, ty - cy);
+      this.projectiles.push({
+        id: this.nextId++,
+        owner: 'player',
+        kind: this.era.id,
+        emplId: e.id,
+        x0: cx,
+        y0: cy,
+        z0: 0.9,
+        x1: tx,
+        y1: ty,
+        t: -k * (w.burstGap || 0), // later shots in a burst wait their turn
+        dur: w.flightBase + d * w.flightPerTile,
+        apex: w.apexBase + d * w.apexPerTile,
+        damage: w.damage,
+        lockId: lock ? lock.id : null,
+      });
+    }
+    this.emit('fire', { emplId: e.id, kind: this.era.id, x: cx, y: cy, tx: fx, ty: fy, lock: lock ? lock.id : null });
     return true;
+  }
+
+  updateEmplacements(dt) {
+    for (const e of this.emplacements) {
+      if (e.ready || e.inFlight > 0) continue;
+      e.reloadLeft -= dt;
+      if (e.reloadLeft <= 0) e.ready = true;
+    }
+  }
+
+  // Homing: a locked missile's aim point chases its ship at a limited rate.
+  steerMissiles(dt) {
+    const rate = this.weapon.homing || 0;
+    for (const p of this.projectiles) {
+      if (p.lockId === null || p.lockId === undefined || p.t < 0) continue;
+      const s = this.ships.find((x) => x.id === p.lockId);
+      if (!s || s.sinking > 0) {
+        p.lockId = null;
+        continue;
+      }
+      const dx = s.x - p.x1;
+      const dy = s.y - p.y1;
+      const d = Math.hypot(dx, dy);
+      const step = Math.min(d, rate * dt);
+      if (d > 1e-6) {
+        p.x1 += (dx / d) * step;
+        p.y1 += (dy / d) * step;
+      }
+    }
+  }
+
+  pickShipType() {
+    const f = this.cfg.fleet;
+    const r = this.rng.next();
+    if (this.map.landingSites.length && r < f.bargeChance) return 'barge';
+    if (r < f.bargeChance + (f.galleyChance || 0)) return 'galley';
+    return 'skiff';
   }
 
   spawnWave() {
     const f = this.cfg.fleet;
     const want = this.wavesSpawned === 0 ? f.firstWave : this.rng.int(f.waveMin, f.waveMax);
-    const room = Math.max(0, f.maxShips - this.shipsAfloat());
-    const count = Math.min(want, room);
-    for (let k = 0; k < count; k++) {
-      const type =
-        this.map.landingSites.length && this.rng.chance(f.bargeChance) ? 'barge' : 'skiff';
-      this.spawnShip(type);
+    let room = Math.max(0, f.maxShips - this.shipsAfloat());
+    let count = 0;
+    // The flagship sails with the second wave of the final era.
+    if (f.flagship && !this.flagshipSpawned && this.wavesSpawned >= 1 && room > 0) {
+      if (this.spawnShip('flagship')) {
+        this.flagshipSpawned = true;
+        this.emit('flagship', {});
+        room--;
+        count++;
+      }
     }
+    const n = Math.min(want, room);
+    for (let k = 0; k < n; k++) if (this.spawnShip(this.pickShipType())) count++;
     this.wavesSpawned++;
     this.emit('wave', { n: this.wavesSpawned, count });
   }
 
+  armShip(s) {
+    const spec = this.cfg.ships[s.type];
+    if (spec.firstShot) s.fireTimer = this.rng.range(spec.firstShot[0], spec.firstShot[1]);
+  }
+
   spawnShip(type) {
     const spec = this.cfg.ships[type];
+    const armoured = type !== 'flagship' && this.rng.chance(this.cfg.fleet.armouredChance || 0);
+    const hits = spec.hits + (armoured ? 1 : 0);
     for (let tries = 0; tries < 40; tries++) {
       const x = this.rng.range(1.5, this.w - 1.5);
       const y = this.rng.range(0.6, 4.5);
@@ -329,12 +432,13 @@ export class Game {
       const ship = {
         id: this.nextId++,
         type,
+        armoured,
         x,
         y,
         hx,
         hy,
         hits: 0,
-        maxHits: spec.hits,
+        maxHits: hits,
         speed: spec.speed,
         fireTimer: 99,
         turnTimer: this.rng.range(1, 3),
@@ -344,6 +448,7 @@ export class Game {
         landed: false,
         target: type === 'barge' ? this.rng.pick(this.map.landingSites) : null,
       };
+      if (this.phase === PHASE.SIEGE) this.armShip(ship);
       this.ships.push(ship);
       return ship;
     }
@@ -415,18 +520,18 @@ export class Game {
         }
       }
 
-      if (s.type === 'skiff') {
+      const spec = this.cfg.ships[s.type];
+      if (spec.fireMin !== undefined) {
         s.fireTimer -= dt;
         if (s.fireTimer <= 0) {
-          const spec = this.cfg.ships.skiff;
-          this.shipFire(s, spec.range);
+          for (let v = 0; v < (spec.volley || 1); v++) this.shipFire(s, spec.range, !!spec.scorch, v * 0.25);
           s.fireTimer = this.rng.range(spec.fireMin, spec.fireMax);
         }
       }
     }
   }
 
-  shipFire(s, range) {
+  shipFire(s, range, scorch = false, delay = 0) {
     const walls = [];
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < this.w; x++) {
@@ -452,16 +557,18 @@ export class Game {
     this.projectiles.push({
       id: this.nextId++,
       owner: 'enemy',
+      kind: scorch ? 'fire' : 'shot',
+      scorch,
       x0: s.x,
       y0: s.y,
       z0: 0.4,
       x1: tx + 0.5,
       y1: ty + 0.5,
-      t: 0,
+      t: -delay,
       dur: this.cfg.shipShot.flight,
       apex: this.cfg.shipShot.apex,
     });
-    this.emit('shipFire', { id: s.id, x: s.x, y: s.y });
+    if (delay === 0) this.emit('shipFire', { id: s.id, x: s.x, y: s.y, type: s.type });
   }
 
   landSappers(ship) {
@@ -518,20 +625,27 @@ export class Game {
 
   playerImpact(p) {
     const e = this.emplacements.find((x) => x.id === p.emplId);
-    if (e) e.ready = true;
-    const c = this.cfg.catapult;
+    if (e) {
+      e.inFlight = Math.max(0, e.inFlight - 1);
+      if (e.inFlight === 0) {
+        e.reloadLeft = this.weapon.reload;
+        if (e.reloadLeft <= 0) e.ready = true;
+      }
+    }
+    const w = this.weapon;
+    const damage = p.damage ?? w.damage;
     const water = this.waterAt(p.x1, p.y1);
-    this.emit('impact', { owner: 'player', x: p.x1, y: p.y1, water });
+    this.emit('impact', { owner: 'player', kind: p.kind || this.era.id, x: p.x1, y: p.y1, water, splash: w.splash });
     for (const s of this.ships) {
       if (s.sinking > 0) continue;
-      if (Math.hypot(s.x - p.x1, s.y - p.y1) <= c.splash + 0.45) {
-        s.hits++;
-        this.emit('shipHit', { id: s.id, x: s.x, y: s.y });
+      if (Math.hypot(s.x - p.x1, s.y - p.y1) <= w.splash + 0.45) {
+        s.hits = Math.min(s.maxHits, s.hits + damage);
+        this.emit('shipHit', { id: s.id, x: s.x, y: s.y, damage });
         if (s.hits >= s.maxHits) this.sinkShip(s);
       }
     }
     for (const sp of [...this.sappers]) {
-      if (Math.hypot(sp.x + 0.5 - p.x1, sp.y + 0.5 - p.y1) <= c.splash) this.killSapper(sp, 'shot');
+      if (Math.hypot(sp.x + 0.5 - p.x1, sp.y + 0.5 - p.y1) <= w.splash) this.killSapper(sp, 'shot');
     }
   }
 
@@ -539,7 +653,7 @@ export class Game {
     s.sinking = 0.0001;
     this.sunk++;
     this.score += this.cfg.score.shipPerHit * s.maxHits;
-    this.emit('sink', { id: s.id, x: s.x, y: s.y, type: s.type, points: this.cfg.score.shipPerHit * s.maxHits });
+    this.emit('sink', { id: s.id, x: s.x, y: s.y, type: s.type, armoured: s.armoured, points: this.cfg.score.shipPerHit * s.maxHits });
     if (this.sunk >= this.cfg.fleet.quota && !this.stageWon) {
       this.stageWon = true;
       this.emit('quota', {});
@@ -560,9 +674,13 @@ export class Game {
     this.emit('impact', { owner: 'enemy', x: p.x1, y: p.y1, water });
     if (!this.inBounds(tx, ty)) return;
     const i = this.idx(tx, ty);
+    const burnable = p.scorch && (this.map.terrain[i] === T.LAND || this.map.terrain[i] === T.SAND);
     if (this.structures[i] === S.WALL) {
       this.setStructure(i, S.NONE);
       this.emit('wallBroken', { x: tx + 0.5, y: ty + 0.5 });
+      if (burnable) this.burn(i, tx, ty);
+    } else if (burnable && this.structures[i] === S.NONE) {
+      this.burn(i, tx, ty);
     } else if (this.structures[i] === S.EMPL) {
       const e = this.emplacements.find((x) => x.id === this.owner[i]);
       if (e) {
@@ -571,6 +689,11 @@ export class Game {
         if (e.hp <= 0) this.removeEmplacement(e, 'destroyed');
       }
     }
+  }
+
+  burn(i, x, y) {
+    this.setScorch(i, this.cfg.scorch.rounds);
+    this.emit('scorched', { x: x + 0.5, y: y + 0.5 });
   }
 
   removeEmplacement(e, why) {
@@ -745,7 +868,7 @@ export class Game {
       const y = oy + cy;
       if (!this.inBounds(x, y)) return false;
       const i = this.idx(x, y);
-      if (this.map.terrain[i] !== T.LAND || this.structures[i] !== S.NONE) return false;
+      if (this.map.terrain[i] !== T.LAND || this.structures[i] !== S.NONE || this.scorch[i]) return false;
       if (this.sapperAt(x, y)) return false;
     }
     return true;
@@ -799,13 +922,15 @@ export class Game {
     for (let i = 0; i < this.claimed.length; i++) if (this.claimed[i] && this.structures[i] !== S.KEEP) tiles++;
     let bonus = 0;
     for (const b of this.bonusPlots) {
-      b.claimed = !!this.claimed[this.idx(b.x, b.y)] && !this.sapperAt(b.x, b.y);
+      const bi = this.idx(b.x, b.y);
+      b.claimed = !!this.claimed[bi] && !this.sapperAt(b.x, b.y) && !this.scorch[bi];
       if (b.claimed) bonus += sc.bonus;
     }
     const gained = keepPts + tiles * sc.tile + bonus;
     this.score += gained;
     this.lastMend = { held: held.length, keepPts, tiles, tilePts: tiles * sc.tile, bonus, lost: lost.length, trapped, gained };
     this.emit('mendResult', this.lastMend);
+    this.decayScorch();
 
     const f = this.cfg.fleet;
     if (!this.stageWon && this.wavesSpawned >= f.waves && this.shipsAfloat() < f.winAfloatBelow) {
@@ -820,6 +945,17 @@ export class Game {
       if (this.wavesSpawned < f.waves) this.spawnWave();
       this.enterArm();
     }
+  }
+
+  decayScorch() {
+    let changed = false;
+    for (let i = 0; i < this.scorch.length; i++) {
+      if (this.scorch[i]) {
+        this.scorch[i]--;
+        changed = true;
+      }
+    }
+    if (changed) this.scorchVersion++;
   }
 
   finish(result) {
@@ -848,7 +984,9 @@ export class Game {
         break;
       case PHASE.SIEGE: {
         this.updateShips(dt);
+        this.steerMissiles(dt);
         this.updateProjectiles(dt);
+        this.updateEmplacements(dt);
         this.updateSappers(dt);
         const playerShots = this.projectiles.some((p) => p.owner === 'player');
         const clear = this.shipsAfloat() === 0 && !playerShots;
@@ -856,7 +994,9 @@ export class Game {
         break;
       }
       case PHASE.MEND:
+        this.steerMissiles(dt);
         this.updateProjectiles(dt);
+        this.updateEmplacements(dt);
         this.updateSappers(dt);
         if (this.phaseTime <= 0) this.resolveMend();
         break;

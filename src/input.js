@@ -58,6 +58,8 @@ export class Input {
       this.view.canvas.style.cursor = 'default';
     } else if (g.phase === PHASE.SIEGE) {
       s.reticleOk = !!g.nextShooter(p.x, p.y);
+      const lock = g.lockTarget(p.x, p.y);
+      s.lockId = lock ? lock.id : null;
       this.view.canvas.style.cursor = 'none';
     } else if (g.phase === PHASE.MEND && g.piece) {
       s.pieceCells = g.piece.cells;

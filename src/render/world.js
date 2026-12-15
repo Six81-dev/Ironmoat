@@ -7,14 +7,17 @@ import {
   MATS,
   wallGeometry,
   makeKeep,
-  makeCatapult,
-  makeSkiff,
-  makeBarge,
   makeSapper,
   makeBonusPlot,
-  projectileGeos,
 } from './models.js';
+import { makeWeapon, makeProjectile } from './weapons.js';
+import { makeShip } from './fleet.js';
 import { Effects } from './effects.js';
+
+// Sky and fog shift a little with each era, from clear ancient skies to
+// industrial haze and a modern dusk.
+const ERA_SKY = [0x9cc6e6, 0xa9c8dc, 0xb4c4cf, 0xb9bfc4, 0xa7a9ab, 0x9fb2c9];
+const GUNPOWDER = new Set(['cannon', 'mortar', 'artillery', 'missile']);
 
 const WATER_Y = -0.3;
 const TOP = { [T.WATER]: -0.95, [T.SAND]: -0.12, [T.LAND]: 0, [T.ROCK]: 0 };
@@ -112,9 +115,14 @@ export class WorldView {
     this.sun.position.set(cx - 18, 40, cz + 14);
     this.sun.target.position.set(cx, 0, cz);
 
+    const sky = ERA_SKY[Math.min(ERA_SKY.length, game.stage) - 1];
+    this.scene.background.setHex(sky);
+    this.scene.fog.color.setHex(sky);
+
     this.buildTerrain(game);
     this.buildWater(game);
     this.buildRocks(game);
+    this.buildScorch(game);
 
     this.walls = new THREE.InstancedMesh(wallGeometry(), MATS.stone.clone(), w * h);
     this.walls.castShadow = true;
@@ -225,6 +233,45 @@ export class WorldView {
     this.root.add(mesh);
   }
 
+  buildScorch(game) {
+    const mesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.46, 0.5, 0.04, 9),
+      new THREE.MeshStandardMaterial({ color: 0x1f1813, roughness: 1, flatShading: true }),
+      game.w * game.h,
+    );
+    mesh.receiveShadow = true;
+    mesh.count = 0;
+    this.scorchMesh = mesh;
+    this.scorchTiles = [];
+    this.scorchVersion = -1;
+    this.root.add(mesh);
+  }
+
+  syncScorch() {
+    const g = this.game;
+    const tiles = [];
+    let k = 0;
+    for (let i = 0; i < g.scorch.length; i++) {
+      if (!g.scorch[i]) continue;
+      const x = i % g.w;
+      const y = (i - x) / g.w;
+      const top = TOP[g.map.terrain[i]] ?? 0;
+      const fade = 0.55 + 0.45 * (g.scorch[i] / g.cfg.scorch.rounds);
+      this.dummy.position.set(x + 0.5, top + 0.02, y + 0.5);
+      this.dummy.rotation.set(0, hash(i) * 6, 0);
+      this.dummy.scale.set(fade, 1, fade);
+      this.dummy.updateMatrix();
+      this.scorchMesh.setMatrixAt(k++, this.dummy.matrix);
+      tiles.push([x + 0.5, top, y + 0.5]);
+    }
+    this.dummy.rotation.set(0, 0, 0);
+    this.dummy.scale.set(1, 1, 1);
+    this.scorchMesh.count = k;
+    this.scorchMesh.instanceMatrix.needsUpdate = true;
+    this.scorchTiles = tiles;
+    this.scorchVersion = g.scorchVersion;
+  }
+
   buildGhosts() {
     const ghostMat = new THREE.MeshBasicMaterial({ color: 0x66ff88, transparent: true, opacity: 0.55, depthWrite: false });
     this.pieceGhost = new THREE.InstancedMesh(new THREE.BoxGeometry(0.96, 0.7, 0.96), ghostMat, 6);
@@ -263,6 +310,17 @@ export class WorldView {
     this.reticle = ret;
     this.reticleMat = retMat;
     this.root.add(ret);
+
+    // Missile lock marker: a red ring under the locked ship.
+    const lock = new THREE.Mesh(
+      new THREE.RingGeometry(0.95, 1.12, 32),
+      new THREE.MeshBasicMaterial({ color: 0xff3b2f, transparent: true, opacity: 0.85, depthTest: false }),
+    );
+    lock.rotation.x = -Math.PI / 2;
+    lock.renderOrder = 11;
+    lock.visible = false;
+    this.lockRing = lock;
+    this.root.add(lock);
   }
 
   // ---- picking -----------------------------------------------------------
@@ -286,6 +344,8 @@ export class WorldView {
     this.animateWater();
     if (this.wallVersion !== g.structVersion) this.syncWalls();
     if (this.claimVersion !== g.claimVersion) this.syncClaimTint();
+    if (this.scorchVersion !== g.scorchVersion) this.syncScorch();
+    this.animateScorch(dt);
     this.syncKeeps(ui);
     this.syncBonus();
     this.syncEmplacements(dt);
@@ -341,6 +401,14 @@ export class WorldView {
     this.wallVersion = this.game.structVersion;
   }
 
+  animateScorch(dt) {
+    for (const [x, y, z] of this.scorchTiles) {
+      if (Math.random() < dt * 0.6) {
+        this.effects.burst(x, y + 0.05, z, { count: 1, color: 0xff7a22, speed: 0.15, up: 1.2, gravity: -0.3, size: 0.07, life: 0.9 });
+      }
+    }
+  }
+
   syncClaimTint() {
     const g = this.game;
     const tint = new THREE.Color(COLORS.playerLight);
@@ -391,7 +459,7 @@ export class WorldView {
       live.add(e.id);
       let v = this.emplViews.get(e.id);
       if (!v) {
-        v = makeCatapult();
+        v = makeWeapon(e.kind);
         v.group.position.set(e.x + 1, 0, e.y + 1);
         v.turret.rotation.y = -e.facing;
         this.root.add(v.group);
@@ -401,12 +469,8 @@ export class WorldView {
       let d = target - v.turret.rotation.y;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       v.turret.rotation.y += d * Math.min(1, dt * 12);
-      const armTarget = e.ready ? 1.15 : -0.35;
-      const speed = e.ready ? 3 : 22;
-      const a = v.arm.rotation.z;
-      v.arm.rotation.z = a + Math.sign(armTarget - a) * Math.min(Math.abs(armTarget - a), speed * dt);
-      v.stone.visible = e.ready && v.arm.rotation.z > 1.0;
-      if (e.hp < g.cfg.catapult.hp && Math.random() < dt * 2) {
+      v.animate(e.ready, dt, this.time);
+      if (e.hp < e.maxHp && Math.random() < dt * 2) {
         this.effects.burst(e.x + 1, 0.6, e.y + 1, { count: 1, color: 0x555555, speed: 0.2, up: 1.2, gravity: -0.5, size: 0.25, life: 1.4 });
       }
     }
@@ -425,12 +489,7 @@ export class WorldView {
       live.add(s.id);
       let v = this.shipViews.get(s.id);
       if (!v) {
-        if (s.type === 'barge') {
-          const b = makeBarge();
-          v = { group: b.group, troops: b.troops };
-        } else {
-          v = { group: makeSkiff() };
-        }
+        v = makeShip(s.type, g.stage, s.armoured);
         v.angle = -Math.atan2(s.hy, s.hx);
         this.root.add(v.group);
         this.shipViews.set(s.id, v);
@@ -445,6 +504,21 @@ export class WorldView {
       v.group.position.set(s.x, WATER_Y + 0.05 + bob - s.sinking * 0.45, s.y);
       v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 + s.sinking * 0.5, v.angle, s.sinking * 0.25);
       if (v.troops) v.troops.visible = !s.landed;
+      if (v.radar) v.radar.rotation.y = this.time * 3;
+      if (v.flame) {
+        const f = 1 + Math.sin(this.time * 17 + s.id) * 0.15;
+        v.flame.scale.set(f, 1 + Math.sin(this.time * 11 + s.id * 3) * 0.25, f);
+        v.flame.visible = s.sinking === 0;
+      }
+      if (v.pennant) v.pennant.rotation.y = Math.sin(this.time * 3) * 0.3;
+      if (s.sinking === 0) {
+        for (const local of v.smoke) {
+          if (Math.random() < dt * 5) {
+            const wp = v.group.localToWorld(local.clone());
+            this.effects.burst(wp.x, wp.y, wp.z, { count: 1, color: 0x3a3a3a, speed: 0.15, up: 1.0, gravity: -0.6, size: 0.22, life: 1.6, spread: 0.05 });
+          }
+        }
+      }
       if (s.hits > 0 && s.sinking === 0 && Math.random() < dt * 3) {
         this.effects.burst(s.x, 0.4, s.y, { count: 1, color: 0x444444, speed: 0.2, up: 1.4, gravity: -0.6, size: 0.25, life: 1.2 });
       }
@@ -501,26 +575,44 @@ export class WorldView {
     }
   }
 
+  projectilePos(p, t, out) {
+    const g = this.game;
+    const endY = g.waterAt(p.x1, p.y1) ? WATER_Y : 0.3;
+    return out.set(
+      p.x0 + (p.x1 - p.x0) * t,
+      p.z0 * (1 - t) + endY * t + 4 * p.apex * t * (1 - t),
+      p.y0 + (p.y1 - p.y0) * t,
+    );
+  }
+
   syncProjectiles() {
     const g = this.game;
     const live = new Set();
+    const ahead = new THREE.Vector3();
     for (const p of g.projectiles) {
       live.add(p.id);
       let m = this.projViews.get(p.id);
       if (!m) {
-        m = new THREE.Mesh(projectileGeos[p.owner], p.owner === 'player' ? MATS.ammo : MATS.enemyAmmo);
-        m.castShadow = true;
+        m = makeProjectile(p.kind, p.owner);
         this.root.add(m);
         this.projViews.set(p.id, m);
       }
+      m.visible = p.t >= 0;
+      if (p.t < 0) continue;
       const t = Math.min(1, p.t / p.dur);
-      const endY = g.waterAt(p.x1, p.y1) ? WATER_Y : 0.3;
-      m.position.set(
-        p.x0 + (p.x1 - p.x0) * t,
-        p.z0 * (1 - t) + endY * t + 4 * p.apex * t * (1 - t),
-        p.y0 + (p.y1 - p.y0) * t,
-      );
-      m.rotation.set(t * 9, t * 7, 0);
+      this.projectilePos(p, t, m.position);
+      if (m.userData.pointed) {
+        this.projectilePos(p, Math.min(1.02, t + 0.02), ahead);
+        m.lookAt(ahead);
+        if (m.userData.trail && Math.random() < 0.8) {
+          this.effects.burst(m.position.x, m.position.y, m.position.z, { count: 1, color: 0xd8d8d8, speed: 0.1, up: 0.3, gravity: -0.2, size: 0.16, life: 0.8, spread: 0.02 });
+        }
+      } else {
+        m.rotation.set(t * 9, t * 7, 0);
+      }
+      if (p.kind === 'fire' && Math.random() < 0.6) {
+        this.effects.burst(m.position.x, m.position.y, m.position.z, { count: 1, color: 0xff8a2a, speed: 0.1, up: 0.2, gravity: -0.4, size: 0.1, life: 0.4, spread: 0.02 });
+      }
     }
     for (const [id, m] of this.projViews) {
       if (!live.has(id)) {
@@ -536,6 +628,7 @@ export class WorldView {
     this.previewTint.count = 0;
     this.emplGhost.visible = false;
     this.reticle.visible = false;
+    this.lockRing.visible = false;
     if (!ui || !ui.hasCursor) return;
 
     if (g.phase === PHASE.MEND && ui.pieceCells) {
@@ -568,6 +661,13 @@ export class WorldView {
       const water = g.waterAt(ui.fx, ui.fy);
       this.reticle.visible = true;
       this.reticle.position.set(ui.fx, (water ? WATER_Y : 0) + 0.06, ui.fy);
+      const locked = ui.lockId != null && g.ships.find((s) => s.id === ui.lockId);
+      if (locked) {
+        this.lockRing.visible = true;
+        this.lockRing.position.set(locked.x, WATER_Y + 0.1, locked.y);
+        const pulse = 1 + Math.sin(this.time * 8) * 0.08;
+        this.lockRing.scale.set(pulse, pulse, pulse);
+      }
       this.reticle.rotation.y = this.time * 0.8;
       this.reticleMat.color.setHex(ui.reticleOk ? 0xffffff : 0xff5544);
     }
@@ -580,6 +680,13 @@ export class WorldView {
     for (const e of events) {
       switch (e.type) {
         case 'impact':
+          if (e.owner === 'player' && GUNPOWDER.has(e.kind)) {
+            const big = e.kind === 'mortar' || e.kind === 'missile';
+            const y = e.water ? WATER_Y : 0.1;
+            fx.burst(e.x, y, e.y, { count: big ? 22 : 12, color: 0xffa040, speed: big ? 2.6 : 1.8, up: 2.5, size: big ? 0.2 : 0.14, life: 0.45 });
+            fx.burst(e.x, y + 0.2, e.y, { count: big ? 12 : 6, color: 0x4a4a4a, speed: 0.8, up: 1.4, gravity: -0.4, size: big ? 0.4 : 0.28, life: 1.3 });
+            if (big) this.shake = Math.max(this.shake, 0.2);
+          }
           if (e.water) {
             fx.burst(e.x, WATER_Y, e.y, { count: e.owner === 'player' ? 16 : 8, color: 0xdff4ff, speed: 1.4, up: 4.5, size: 0.14, life: 0.9 });
           } else {
@@ -601,8 +708,23 @@ export class WorldView {
         case 'sapperKilled':
           fx.burst(e.x, 0.3, e.y, { count: 10, color: 0xa02a22, speed: 1.4, up: 2.5, size: 0.08, life: 0.7 });
           break;
-        case 'fire':
-          fx.burst(e.x, 0.3, e.y, { count: 6, color: 0xb59b74, speed: 1, up: 1.5, size: 0.12, life: 0.6 });
+        case 'fire': {
+          const v = this.emplViews.get(e.emplId);
+          if (v) v.kick();
+          if (GUNPOWDER.has(e.kind)) {
+            const a = Math.atan2(e.ty - e.y, e.tx - e.x);
+            const mx = e.x + Math.cos(a) * 0.9;
+            const mz = e.y + Math.sin(a) * 0.9;
+            fx.burst(mx, 0.8, mz, { count: 8, color: 0xffc060, speed: 1.6, up: 1.2, size: 0.12, life: 0.25 });
+            fx.burst(mx, 0.8, mz, { count: 8, color: 0x8a8a8a, speed: 0.7, up: 1.0, gravity: -0.4, size: 0.3, life: 1.4 });
+          } else {
+            fx.burst(e.x, 0.3, e.y, { count: 6, color: 0xb59b74, speed: 1, up: 1.5, size: 0.12, life: 0.6 });
+          }
+          break;
+        }
+        case 'scorched':
+          fx.burst(e.x, 0.2, e.y, { count: 16, color: 0xff7a22, speed: 1.4, up: 2.5, size: 0.14, life: 0.7 });
+          fx.burst(e.x, 0.3, e.y, { count: 6, color: 0x333333, speed: 0.5, up: 1.4, gravity: -0.5, size: 0.3, life: 1.6 });
           break;
         case 'shipFire':
           fx.burst(e.x, 0.5, e.y, { count: 5, color: 0x777777, speed: 0.6, up: 1.5, gravity: -0.5, size: 0.18, life: 0.8 });

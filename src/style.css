@@ -61,3 +61,13 @@ button:hover { background: linear-gradient(#4a4058, #302840); }
 .scores .mine { color: var(--gold); font-weight: bold; }
 .scores .muted { list-style: none; opacity: 0.6; }
 .big-score { font-size: 44px; color: var(--ink); margin: 6px 0; }
+
+.era-select { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 6px; }
+.era-select button { margin: 0; font-size: 13px; padding: 6px 4px; letter-spacing: 0.02em; line-height: 1.25; }
+.era-select button b { display: block; font-size: 15px; }
+.era-select button.sel { background: linear-gradient(#5a4a20, #3a3018); color: #fff3c4; }
+.era-select button:disabled { opacity: 0.35; cursor: not-allowed; }
+.era-detail { min-height: 1.3em; margin: 4px 0 0; }
+.buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+button.secondary { font-size: 16px; color: var(--ink); border-color: rgba(243, 236, 220, 0.4); }
+.unlock { color: var(--gold); font-weight: bold; }
