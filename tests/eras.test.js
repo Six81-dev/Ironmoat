@@ -14,6 +14,7 @@ const quietCfg = () => {
     }
   }
   cfg.fleet.bargeChance = 0;
+  cfg.timers.warning = 0; // skip the heads-up pause between phases
   return cfg;
 };
 
@@ -95,11 +96,14 @@ describe('Era table', () => {
       const g = new Game({ seed: 100 + stage, stage });
       expect(g.era.id).toBe(CONFIG.eras[stage - 1].id);
       expect(g.keeps.length).toBeGreaterThanOrEqual(g.cfg.map.keepMin);
+      const warn = g.cfg.timers.warning; // real config: phases open with a heads-up pause
       startOnHome(g);
+      run(g, warn + 0.1);
       placeAll(g);
       expect(g.emplacements.every((e) => e.kind === g.era.id && e.hp === g.weapon.hp)).toBe(true);
       run(g, 1);
       expect(g.phase).toBe(PHASE.SIEGE);
+      run(g, warn + 0.1);
       for (let t = 0; t < g.cfg.timers.siege; t += 0.5) {
         const s = g.ships.find((x) => x.sinking === 0);
         if (s) g.fire(s.x, s.y);
@@ -107,7 +111,7 @@ describe('Era table', () => {
       }
       run(g, 1);
       expect([PHASE.MEND, PHASE.ARM, PHASE.OVER]).toContain(g.phase);
-      run(g, g.cfg.timers.mend + 1);
+      run(g, warn + g.cfg.timers.mend + 1);
       expect([PHASE.ARM, PHASE.SIEGE, PHASE.OVER]).toContain(g.phase);
     }
   });

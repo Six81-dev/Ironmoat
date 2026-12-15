@@ -629,7 +629,7 @@ export class WorldView {
     this.emplGhost.visible = false;
     this.reticle.visible = false;
     this.lockRing.visible = false;
-    if (!ui || !ui.hasCursor) return;
+    if (!ui || !ui.hasCursor || g.warning) return;
 
     if (g.phase === PHASE.MEND && ui.pieceCells) {
       const [ox, oy] = ui.pieceAnchor;
