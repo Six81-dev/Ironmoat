@@ -14,6 +14,10 @@ Step 1: a playable core loop for one stage in the catapult era (Era I, Ancient).
 Later eras, fire galleys, the flagship, the campaign, retries, audio and versus
 mode come in later steps.
 
+## Play online
+
+https://six81-dev.github.io/Ironmoat/ (rebuilt and deployed by GitHub Actions on every push to `main`).
+
 ## Play locally
 
 ```sh
