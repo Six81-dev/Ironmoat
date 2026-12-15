@@ -1,0 +1,184 @@
+import { describe, it, expect } from 'vitest';
+import { Game, PHASE } from '../src/game.js';
+import { CONFIG } from '../src/config.js';
+import { S, T } from '../src/grid.js';
+
+const quietCfg = () => {
+  const cfg = structuredClone(CONFIG);
+  cfg.ships.skiff.fireMin = 999;
+  cfg.ships.skiff.fireMax = 999;
+  cfg.ships.skiff.firstShot = [999, 999];
+  cfg.fleet.bargeChance = 0;
+  return cfg;
+};
+
+function run(game, seconds, step = 1 / 30) {
+  for (let t = 0; t < seconds; t += step) game.update(step);
+}
+
+function startOnHome(game) {
+  const k = game.keeps[0];
+  expect(game.chooseKeep(k.x, k.y)).toBe(true);
+  return k;
+}
+
+function placeAll(game) {
+  for (let y = 0; y < game.h - 1 && game.armLeft > 0; y++)
+    for (let x = 0; x < game.w - 1 && game.armLeft > 0; x++)
+      if (game.canPlaceEmplacement(x, y)) game.placeEmplacement(x, y);
+}
+
+describe('Game core loop', () => {
+  it('muster builds a closed ring and holds the home keep', () => {
+    const g = new Game({ seed: 11, cfg: quietCfg() });
+    expect(g.phase).toBe(PHASE.MUSTER);
+    const k = startOnHome(g);
+    expect(k.home).toBe(true);
+    expect(k.held).toBe(true);
+    expect(g.phase).toBe(PHASE.ARM);
+    expect(g.armLeft).toBe(CONFIG.arm.firstArm);
+  });
+
+  it('runs Arm -> Siege -> Mend -> Arm and scores the held keep', () => {
+    const g = new Game({ seed: 12, cfg: quietCfg() });
+    startOnHome(g);
+    placeAll(g);
+    expect(g.emplacements.length).toBe(3);
+    run(g, 1);
+    expect(g.phase).toBe(PHASE.SIEGE);
+    expect(g.ships.length).toBe(CONFIG.fleet.firstWave);
+    run(g, CONFIG.timers.siege + 0.2);
+    expect(g.phase).toBe(PHASE.MEND);
+    expect(g.piece).toBeTruthy();
+    run(g, CONFIG.timers.mend + 0.2);
+    expect(g.phase).toBe(PHASE.ARM);
+    expect(g.lastMend.held).toBe(1);
+    expect(g.lastMend.keepPts).toBe(CONFIG.score.homeKeep);
+    expect(g.armLeft).toBe(CONFIG.arm.homeKeep);
+    expect(g.wavesSpawned).toBe(2);
+  });
+
+  it('firing a catapult lands a shot and re-readies it', () => {
+    const g = new Game({ seed: 13, cfg: quietCfg() });
+    startOnHome(g);
+    placeAll(g);
+    g.endArm();
+    const e = g.emplacements[0];
+    const [cx, cy] = [e.x + 1, e.y + 1];
+    expect(g.fire(cx, cy - 5)).toBe(true);
+    expect(e.ready).toBe(false);
+    run(g, 3);
+    expect(e.ready).toBe(true);
+    expect(g.fire(cx, cy - 40)).toBe(false); // out of range
+  });
+
+  it('sinking a ship scores 100 per hit', () => {
+    const g = new Game({ seed: 14, cfg: quietCfg() });
+    startOnHome(g);
+    placeAll(g);
+    g.endArm();
+    const s = g.ships[0];
+    s.hits = s.maxHits - 1;
+    g.playerImpact({ x1: s.x, y1: s.y, emplId: -1 });
+    expect(g.sunk).toBe(1);
+    expect(g.score).toBe(100 * s.maxHits);
+  });
+
+  it('loses when no keep is enclosed at the end of Mend', () => {
+    const g = new Game({ seed: 15, cfg: quietCfg() });
+    const k = startOnHome(g);
+    g.endArm();
+    // Knock a hole in the starter wall.
+    const i = g.idx(k.ring.x0, k.ring.y0 + 2);
+    expect(g.structures[i]).toBe(S.WALL);
+    g.setStructure(i, S.NONE);
+    g.endSiege();
+    g.resolveMend();
+    expect(g.phase).toBe(PHASE.OVER);
+    expect(g.result).toBe('lost');
+  });
+
+  it('a dropped piece repairs a breach and the preview predicts it', () => {
+    const g = new Game({ seed: 16, cfg: quietCfg() });
+    const k = startOnHome(g);
+    g.endArm();
+    const x = k.ring.x0;
+    const y = k.ring.y0 + 2;
+    g.setStructure(g.idx(x, y), S.NONE);
+    g.endSiege();
+    g.recomputeClaim();
+    g.piece = { cells: [[0, 0]], size: 1 };
+    expect(g.previewClaim(g.piece.cells, x, y).length).toBeGreaterThan(0);
+    expect(g.dropPiece(x, y)).toBe(true);
+    g.resolveMend();
+    expect(g.result).toBe(null);
+    expect(k.held).toBe(true);
+  });
+
+  it('pieces cannot be placed on water, keeps or walls', () => {
+    const g = new Game({ seed: 17, cfg: quietCfg() });
+    const k = startOnHome(g);
+    g.endArm();
+    g.endSiege();
+    expect(g.canPlacePiece([[0, 0]], 0, 0)).toBe(false); // water
+    expect(g.canPlacePiece([[0, 0]], k.x, k.y)).toBe(false); // keep
+    expect(g.canPlacePiece([[0, 0]], k.ring.x0, k.ring.y0)).toBe(false); // wall
+  });
+
+  it('emplacements on unclaimed land are lost after Mend', () => {
+    const g = new Game({ seed: 18, cfg: quietCfg() });
+    const k = startOnHome(g);
+    placeAll(g);
+    g.endArm();
+    g.setStructure(g.idx(k.ring.x0, k.ring.y0 + 2), S.NONE);
+    // Give the player another keep so the game continues.
+    const other = g.keeps[1];
+    g.buildRing(other);
+    g.endSiege();
+    g.resolveMend();
+    expect(g.emplacements.length).toBe(0);
+    expect(g.phase).toBe(PHASE.ARM);
+    expect(g.armLeft).toBe(CONFIG.arm.otherKeep);
+  });
+
+  it('wins after the Mend that follows reaching the quota', () => {
+    const g = new Game({ seed: 19, cfg: quietCfg() });
+    startOnHome(g);
+    g.endArm();
+    g.sunk = CONFIG.fleet.quota - 1;
+    g.sinkShip(g.ships[0]);
+    expect(g.stageWon).toBe(true);
+    expect(g.phase).toBe(PHASE.SIEGE);
+    g.endSiege();
+    g.resolveMend();
+    expect(g.result).toBe('won');
+  });
+
+  it('troop barges land sappers who walk toward keeps and are trapped by walls', () => {
+    const cfg = quietCfg();
+    cfg.fleet.bargeChance = 1;
+    const g = new Game({ seed: 20, cfg });
+    startOnHome(g);
+    g.endArm();
+    run(g, 25);
+    expect(g.sappers.length + g.sappersKilled).toBeGreaterThan(0);
+    for (const sp of g.sappers) {
+      const t = g.map.terrain[g.idx(sp.x, sp.y)];
+      expect([T.LAND, T.SAND]).toContain(t);
+    }
+  });
+
+  it('sappers dig through walls during Siege', () => {
+    const g = new Game({ seed: 21, cfg: quietCfg() });
+    const k = startOnHome(g);
+    g.endArm();
+    // Only the walled home keep remains a target; drop a sapper just outside its ring.
+    for (const o of g.keeps) if (o !== k) o.ruined = true;
+    g.sappers.push({ id: 999, x: k.ring.x0 - 1, y: k.y, stepTimer: 0, digTarget: -1, digTimer: 0, wreckTimer: 0 });
+    const walls = () => g.structures.filter((s) => s === S.WALL).length;
+    const before = walls();
+    g.phaseTime = 100;
+    run(g, 8);
+    expect(walls()).toBeLessThan(before);
+  });
+});

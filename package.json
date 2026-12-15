@@ -1,0 +1,24 @@
+{
+  "name": "ironmoat",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Castle-defense game for the browser: enclose keeps with stone, arm them, hold the coast through the eras.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Six81-dev/ironmoat.git"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}
