@@ -7,8 +7,10 @@ import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
-// ?era=N opens eras up to N on the title screen (for trying later weapons).
-const eraParam = Number(params.get('era'));
+// ?era=N (or #eraN, where query strings can't be used) opens eras up to N on
+// the title screen, for trying later weapons.
+const hashEra = /^#era(\d)$/.exec(location.hash);
+const eraParam = Number(params.get('era') || (hashEra && hashEra[1]));
 if (eraParam >= 1) unlockStage(Math.min(STAGE_COUNT, Math.floor(eraParam)));
 
 const view = new WorldView(document.getElementById('app'));

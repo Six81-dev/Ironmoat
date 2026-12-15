@@ -23,8 +23,8 @@ npm test         # rules tests (enclosure, map, pieces, phase loop)
 npm run build    # static build in dist/, works from any folder
 ```
 
-Add `?seed=123` to the URL to replay the first map. Add `?era=6` to unlock eras
-up to that number on the title screen without clearing the stages before it.
+Add `?seed=123` to the URL to replay the first map. Add `?era=6` (or `#era6`) to unlock
+eras up to that number on the title screen without clearing the stages before it.
 Add `?debug` to expose the game as `window.ironmoat` in the console.
 
 ## The campaign
