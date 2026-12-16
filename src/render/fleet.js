@@ -24,8 +24,8 @@ const DIMS = {
 
 // Per-era look. `family` picks the hull form and rig.
 const STYLES = [
-  { family: 'longboat', hull: 0x7a4e2c, bottom: 0x2b2420, sail: 0xd9ccb0, stripe: 0xa8322a, trim: 0x3a2818 },
-  { family: 'cog', hull: 0x6a4426, bottom: 0x2b2420, sail: 0xe0d5bc, cross: true, trim: 0x3a2818 },
+  { family: 'longboat', hull: 0x5e3c22, bottom: 0x2b2420, sail: 0xd9ccb0, stripe: 0xa8322a, trim: 0x3a2818 },
+  { family: 'cog', hull: 0x553620, bottom: 0x2b2420, sail: 0xe0d5bc, cross: true, trim: 0x3a2818 },
   { family: 'galleon', hull: 0x4a3020, bottom: 0xcfc6b0, sail: 0xe6dfcd, cross: true, band: 0xc9a227, trim: 0x2a1c12, ports: 1 },
   { family: 'galleon', hull: 0x2e2a28, bottom: 0xb4693a, copper: true, sail: 0xd8d4c8, footBand: 0xa8322a, band: 0xc9a227, trim: 0x1c1a18, ports: 2 },
   { family: 'ironclad', hull: 0x3d3f44, bottom: 0x6e2a22, band: 0xa8322a, steel: true },

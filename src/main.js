@@ -115,6 +115,14 @@ let overShown = false;
 // The run in progress: which stage, the score it began with, and retries left.
 const campaign = { stage: 1, startScore: 0, retries: CONFIG.campaign.retries, seed: 0 };
 
+// The painted loading screen in index.html: fade it once the title is up.
+function hideLoading() {
+  const el = document.getElementById('loading');
+  if (!el || el.classList.contains('done')) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('done')));
+  setTimeout(() => el.remove(), 900);
+}
+
 const randomSeed = () => (Math.random() * 2 ** 32) >>> 0;
 
 function startStage({ stage, score, retry = false, seed }) {
@@ -131,7 +139,9 @@ function startStage({ stage, score, retry = false, seed }) {
   if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound };
   input.enabled = true;
   const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · choose your home keep`;
+  ui.eraIntro(stage, 3.2);
   ui.banner(eraTitle(game.era), sub, 3);
+  ui.tip('muster');
 }
 
 function newCampaign(stage) {
@@ -142,6 +152,7 @@ function newCampaign(stage) {
 
 function toTitle() {
   input.enabled = false;
+  hideLoading();
   ui.showTitle(loadUnlocked(), newCampaign);
   sound.title(eraFor(loadUnlocked()).id);
 }
@@ -156,12 +167,15 @@ function stageOver() {
       ui.showOver(g, {
         title: `Era ${g.era.numeral} held!`,
         sub: `${fresh ? '<span class="unlock">Unlocked:</span> ' : 'Next: '}Era ${next.numeral}, ${next.age}. Your arsenal becomes ${next.plural.toLowerCase()}, and the fleet modernizes with you.`,
+        art: 'held',
+        unlock: g.stage + 1,
         primary: [`On to Era ${next.numeral}`, () => startStage({ stage: g.stage + 1, score: g.score, seed: randomSeed() })],
       });
     } else {
       ui.showOver(g, {
         title: 'The coast holds through every era!',
         sub: 'From catapults to guided missiles, the keeps never fell. Campaign won.',
+        art: 'won',
         primary: ['Play again', toTitle],
         record: 'won',
       });
@@ -169,18 +183,22 @@ function stageOver() {
   } else if (campaign.retries > 0) {
     ui.showOver(g, {
       title: 'The keeps have fallen',
+      art: 'fallen',
+      crest: 'fallen',
       sub: `No keep was enclosed at the end of Mend. Retry this stage with 4 ${g.era.plural.toLowerCase()} on the first Arm and faster-fading scorch (${campaign.retries} ${campaign.retries === 1 ? 'retry' : 'retries'} left).`,
       primary: ['Retry stage', () => {
         campaign.retries--;
         startStage({ stage: g.stage, score: campaign.startScore, retry: true, seed: campaign.seed });
       }],
       secondary: ['End campaign', () => {
-        ui.showOver(g, { title: 'Campaign ended', sub: `You reached Era ${g.era.numeral}.`, primary: ['Play again', toTitle], record: 'lost' });
+        ui.showOver(g, { title: 'Campaign ended', sub: `You reached Era ${g.era.numeral}.`, art: 'ended', crest: 'fallen', primary: ['Play again', toTitle], record: 'lost' });
       }],
     });
   } else {
     ui.showOver(g, {
       title: 'The keeps have fallen',
+      art: 'ended',
+      crest: 'fallen',
       sub: `No retries left. You reached Era ${g.era.numeral}, ${g.era.age}.`,
       primary: ['Play again', toTitle],
       record: 'lost',

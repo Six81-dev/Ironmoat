@@ -1,6 +1,7 @@
 import { PHASE } from './game.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT } from './eras.js';
+import { artUrl, setBackdrop, preload, PHASE_ART, TOAST_ICONS, toastIcon, TIPS, tipSeen, markTip } from './art.js';
 
 // What each era's weapon does, in a line, for the title screen and banners.
 const WEAPON_NOTES = {
@@ -131,7 +132,22 @@ export class UI {
       pause: $('pause-screen'),
       touchMend: $('touch-mend'),
       touchArm: $('touch-arm'),
+      emblem: $('phase-emblem'),
+      bannerArt: $('banner-art'),
+      flash: $('art-flash'),
+      tip: $('tip'),
+      tipImg: $('tip-img'),
+      tipText: $('tip-text'),
     };
+    this.emblemKey = '';
+    this.tipTimer = 0;
+    this.tipQueue = [];
+    this.el.tip.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.hideTip();
+    });
+    setBackdrop(this.el.pause, 'pause');
+    preload(...Object.values(TOAST_ICONS).map((n) => `toast/${n}.webp`), ...Object.keys(PHASE_ART).map((p) => `emblem/${p}.webp`));
     this.touch = false;
     this.bannerTimer = 0;
     this.lastPieceKey = '';
@@ -140,8 +156,10 @@ export class UI {
   // Title screen with an era picker; locked eras are greyed out.
   showTitle(unlocked, onStart) {
     this.renderScores($('title-scores'), loadHighScores(), -1);
+    setBackdrop(this.el.title, 'title');
     this.el.title.classList.remove('hidden');
     this.el.hud.classList.add('hidden');
+    this.hideTip(true);
     const box = $('era-select');
     const detail = $('era-detail');
     box.innerHTML = '';
@@ -149,7 +167,7 @@ export class UI {
     const buttons = CONFIG.eras.map((era, i) => {
       const b = document.createElement('button');
       const stage = i + 1;
-      b.innerHTML = `<b>${era.numeral}</b>${era.weapon}`;
+      b.innerHTML = `<img src="${artUrl(`era-icon/${stage}.webp`)}" alt=""><b>${era.numeral}</b>${era.weapon}`;
       b.disabled = stage > unlocked;
       b.title = b.disabled ? 'Clear the stage before it to unlock' : eraTitle(era);
       b.addEventListener('click', () => select(stage));
@@ -177,13 +195,66 @@ export class UI {
   setStage(game) {
     this.el.eraLabel.textContent = eraTitle(game.era);
     this.el.stage.textContent = `${game.stage} / ${STAGE_COUNT}`;
+    preload(`flagship/${game.stage}.webp`, 'strip/flagship-sunk.webp', 'strip/fleet-broken.webp');
+    for (const p of Object.keys(PHASE_ART)) preload(`strip/${p}.webp`);
+  }
+
+  // The era's painting fills the screen for `secs` behind the era banner.
+  eraIntro(stage, secs = 3) {
+    const f = this.el.flash;
+    setBackdrop(f, `era${stage}`);
+    f.style.setProperty('--dur', secs + 's');
+    f.classList.remove('hidden', 'play');
+    void f.offsetWidth;
+    f.classList.add('play');
+    clearTimeout(this.flashTimer);
+    this.flashTimer = setTimeout(() => f.classList.add('hidden'), secs * 1000 + 100);
+  }
+
+  // A first-time tip card; each id shows once per browser.
+  tip(id) {
+    if (!TIPS[id] || tipSeen(id) || this.tipQueue.includes(id) || this.tipId === id) return;
+    if (this.tipTimer > 0) {
+      this.tipQueue.push(id);
+      return;
+    }
+    markTip(id);
+    this.tipId = id;
+    this.el.tipImg.src = artUrl(`tip/${id}.webp`);
+    this.el.tipText.textContent = TIPS[id];
+    this.el.tip.classList.remove('hidden', 'out');
+    this.tipTimer = 8;
+  }
+
+  hideTip(all = false) {
+    if (all) this.tipQueue = [];
+    if (this.tipTimer <= 0 && this.el.tip.classList.contains('hidden')) return;
+    this.tipTimer = 0;
+    this.tipId = null;
+    this.el.tip.classList.add('out');
+    clearTimeout(this.tipHide);
+    this.tipHide = setTimeout(() => {
+      this.el.tip.classList.add('hidden');
+      const next = this.tipQueue.shift();
+      if (next) this.tip(next);
+    }, 600);
   }
 
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
   }
 
-  banner(title, sub = '', secs = 2) {
+  // `art`: { strip: 'siege' } for a painted strip behind the words, or
+  // { cutout: 'flagship/3' } for a cut-out above them.
+  banner(title, sub = '', secs = 2, art = null) {
+    const a = this.el.bannerArt;
+    a.classList.toggle('hidden', !art);
+    if (art) {
+      const path = art.strip ? `strip/${art.strip}` : art.cutout;
+      const url = artUrl(`${path}.webp`);
+      if (!a.src.endsWith(url)) a.src = url;
+      a.className = art.strip ? 'strip' : 'cutout';
+    }
     this.el.bannerTitle.textContent = title;
     this.el.bannerSub.textContent = sub;
     this.el.banner.classList.remove('hidden');
@@ -193,10 +264,16 @@ export class UI {
     this.bannerTimer = secs;
   }
 
-  toast(text, kind = '') {
+  toast(text, kind = '', icon = '') {
     const d = document.createElement('div');
-    d.className = 'toast ' + kind;
-    d.textContent = text;
+    d.className = 'toast ' + kind + (icon ? ' has-icon' : '');
+    if (icon) {
+      const img = document.createElement('img');
+      img.src = toastIcon(icon);
+      img.alt = '';
+      d.appendChild(img);
+    }
+    d.appendChild(document.createTextNode(text));
     this.el.toasts.appendChild(d);
     setTimeout(() => d.remove(), 2600);
   }
@@ -208,49 +285,52 @@ export class UI {
           // Heads-up: name the coming phase and count down while the game is frozen.
           const b = phaseBanner(e.phase, game);
           if (b && e.warning > 0) {
-            this.banner(`${b.name} in ${Math.ceil(e.warning)}`, b.sub, e.warning + 0.2);
+            this.banner(`${b.name} in ${Math.ceil(e.warning)}`, b.sub, e.warning + 0.2, { strip: e.phase });
             this.warnShown = Math.ceil(e.warning);
           }
           break;
         }
         case 'phaseStart': {
           const b = phaseBanner(e.phase, game);
-          if (b) this.banner(b.go, b.sub, 1.2);
+          if (b) this.banner(b.go, b.sub, 1.2, { strip: e.phase });
           this.warnShown = 0;
+          this.phaseTip(e.phase, game);
           break;
         }
         case 'homeChosen':
-          this.toast('Home keep chosen. Walls raised.');
+          this.toast('Home keep chosen. Walls raised.', '', TOAST_ICONS.homeChosen);
           break;
         case 'sink':
-          this.toast(`${SHIP_NAMES[e.ship] || 'Ship'} sunk  +${fmt(e.points)}`, 'good');
-          if (e.ship === 'flagship') this.banner('Flagship sunk!', 'The enemy fleet is leaderless', 2.2);
+          this.toast(`${SHIP_NAMES[e.ship] || 'Ship'} sunk  +${fmt(e.points)}`, 'good', TOAST_ICONS[e.ship]);
+          if (e.ship === 'flagship') this.banner('Flagship sunk!', 'The enemy fleet is leaderless', 2.2, { strip: 'flagship-sunk' });
           break;
         case 'flagship':
-          this.banner('Flagship sighted', 'It takes 12 hits and fires in volleys', 2.4);
+          this.banner('Flagship sighted', 'It takes 12 hits and fires in volleys', 2.8, { cutout: `flagship/${game.stage}` });
           break;
         case 'scorched':
+          this.tip('scorch');
           break;
         case 'quota':
-          this.banner('Fleet broken!', 'Make your last repairs', 2.2);
+          this.banner('Fleet broken!', 'Make your last repairs', 2.2, { strip: 'fleet-broken' });
           break;
         case 'sapperKilled':
-          this.toast(e.how === 'walled' ? `Sapper walled in  +${e.points}` : `Sapper down  +${e.points}`, 'good');
+          this.toast(e.how === 'walled' ? `Sapper walled in  +${e.points}` : `Sapper down  +${e.points}`, 'good', TOAST_ICONS.sapperKilled);
           break;
         case 'landing':
-          this.toast(`Sappers landed! (${e.count})`, 'bad');
+          this.toast(`Sappers landed! (${e.count})`, 'bad', TOAST_ICONS.landing);
+          this.tip('sappers');
           break;
         case 'keepWrecked':
-          this.toast('A keep was wrecked by sappers!', 'bad');
+          this.toast('A keep was wrecked by sappers!', 'bad', TOAST_ICONS.keepWrecked);
           break;
         case 'emplLost':
-          this.toast(e.why === 'unclaimed' ? `${game.era.weapon} lost: outside your walls` : `${game.era.weapon} destroyed`, 'bad');
+          this.toast(e.why === 'unclaimed' ? `${game.era.weapon} lost: outside your walls` : `${game.era.weapon} destroyed`, 'bad', TOAST_ICONS.emplLost);
           break;
         case 'wave':
-          if (e.n > 1) this.toast(`Wave ${e.n}: ${e.count} more ships sighted`, 'bad');
+          if (e.n > 1) this.toast(`Wave ${e.n}: ${e.count} more ships sighted`, 'bad', TOAST_ICONS.wave);
           break;
         case 'fleetWithdraws':
-          this.toast(`${e.count} ship${e.count === 1 ? '' : 's'} turn${e.count === 1 ? 's' : ''} for home`, 'good');
+          this.toast(`${e.count} ship${e.count === 1 ? '' : 's'} turn${e.count === 1 ? 's' : ''} for home`, 'good', TOAST_ICONS.fleetWithdraws);
           break;
         case 'dropBlocked':
           this.toast(e.why || "Can't build there", 'muted');
@@ -261,7 +341,7 @@ export class UI {
         case 'mendResult': {
           const parts = [`${e.held} keep${e.held === 1 ? '' : 's'} held +${fmt(e.keepPts)}`, `${e.tiles} tiles +${fmt(e.tilePts)}`];
           if (e.bonus) parts.push(`bonus plots +${fmt(e.bonus)}`);
-          this.toast(parts.join(' · '), e.held ? 'good' : 'bad');
+          this.toast(parts.join(' · '), e.held ? 'good' : 'bad', TOAST_ICONS.mendResult);
           break;
         }
         default:
@@ -280,6 +360,16 @@ export class UI {
     }
     const info = (this.touch ? touchPhaseInfo : phaseInfo)(game.phase, game.era);
     this.el.phase.textContent = info.name;
+    const ek = PHASE_ART[game.phase] || '';
+    if (ek !== this.emblemKey) {
+      this.emblemKey = ek;
+      this.el.emblem.classList.toggle('hidden', !ek);
+      if (ek) this.el.emblem.src = artUrl(`emblem/${ek}.webp`);
+    }
+    if (this.tipTimer > 0) {
+      this.tipTimer -= dt;
+      if (this.tipTimer <= 0) this.hideTip();
+    }
     this.el.hint.textContent = info.hint;
     const len = game.phaseLength || 1;
     const frac = game.phase === PHASE.MUSTER || game.phase === PHASE.OVER ? 0 : Math.max(0, game.phaseTime / len);
@@ -326,7 +416,23 @@ export class UI {
 
   // End-of-stage card. `opts`: { title, sub, primary: [label, fn], secondary?: [label, fn], record? }
   // When `record` is set the run is over and its score goes on the high-score table.
+  phaseTip(phase, game) {
+    if (phase === PHASE.SIEGE) this.tip(game.era.id === 'missile' ? 'missile' : 'siege');
+    else if (phase === PHASE.MEND) this.tip(tipSeen('mend') ? 'walled' : 'mend');
+    else if (phase === PHASE.ARM || phase === PHASE.MUSTER) this.tip(phase);
+  }
+
+  // `opts.art`: backdrop key; `opts.crest`: 'fallen' for a crest over the
+  // title; `opts.unlock`: stage number whose weapon icon to show.
   showOver(game, opts) {
+    this.hideTip(true);
+    setBackdrop(this.el.over, opts.art || null);
+    const crest = $('over-crest');
+    crest.classList.toggle('hidden', !opts.crest);
+    if (opts.crest) crest.src = artUrl(`crest-${opts.crest}.webp`);
+    const unlock = $('over-unlock');
+    unlock.classList.toggle('hidden', !opts.unlock);
+    if (opts.unlock) unlock.src = artUrl(`era-icon/${opts.unlock}.webp`);
     let list = loadHighScores();
     let rank = -1;
     if (opts.record) {
