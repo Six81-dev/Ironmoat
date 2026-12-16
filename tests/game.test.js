@@ -142,6 +142,18 @@ describe('Game core loop', () => {
     expect(g.armLeft).toBe(CONFIG.arm.otherKeep);
   });
 
+  it('a sink event keeps its type and names the ship separately', () => {
+    const g = new Game({ seed: 19, cfg: quietCfg() });
+    startOnHome(g);
+    g.endArm();
+    g.drainEvents();
+    const ship = g.ships[0];
+    g.sinkShip(ship);
+    const sink = g.drainEvents().find((e) => e.type === 'sink');
+    expect(sink).toBeTruthy();
+    expect(sink.ship).toBe(ship.type);
+  });
+
   it('wins after the Mend that follows reaching the quota', () => {
     const g = new Game({ seed: 19, cfg: quietCfg() });
     startOnHome(g);

@@ -73,6 +73,8 @@
         <h3>High scores</h3>
         <ol id="title-scores" class="scores"></ol>
         <div class="quality-row small">Graphics <span id="quality-select"></span></div>
+        <h3>Sound</h3>
+        <div id="sound-title" class="sound-panel small"></div>
       </div>
     </div>
 
@@ -93,7 +95,9 @@
       </div>
     </div>
 
-    <div id="pause-screen" class="overlay hidden"><div class="card narrow"><h1>Paused</h1><p class="tag"><span class="mouse-only">Press P to resume</span><span class="touch-only">Tap to resume</span></p></div></div>
+    <div id="pause-screen" class="overlay hidden"><div class="card narrow"><h1>Paused</h1><p class="tag"><span class="mouse-only">Press P to resume</span><span class="touch-only">Tap to resume</span></p><div id="sound-pause" class="sound-panel small"></div></div></div>
+
+    <button id="sound-btn" class="sound-btn" aria-label="Mute sound"></button>
 
     <script type="module" src="./src/main.js"></script>
   </body>

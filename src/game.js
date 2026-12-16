@@ -583,7 +583,7 @@ export class Game {
       dur: this.cfg.shipShot.flight,
       apex: this.cfg.shipShot.apex,
     });
-    if (delay === 0) this.emit('shipFire', { id: s.id, x: s.x, y: s.y, type: s.type });
+    if (delay === 0) this.emit('shipFire', { id: s.id, x: s.x, y: s.y, ship: s.type });
   }
 
   landSappers(ship) {
@@ -668,7 +668,7 @@ export class Game {
     s.sinking = 0.0001;
     this.sunk++;
     this.score += this.cfg.score.shipPerHit * s.maxHits;
-    this.emit('sink', { id: s.id, x: s.x, y: s.y, type: s.type, armoured: s.armoured, points: this.cfg.score.shipPerHit * s.maxHits });
+    this.emit('sink', { id: s.id, x: s.x, y: s.y, ship: s.type, armoured: s.armoured, points: this.cfg.score.shipPerHit * s.maxHits });
     if (this.sunk >= this.cfg.fleet.quota && !this.stageWon) {
       this.stageWon = true;
       this.emit('quota', {});

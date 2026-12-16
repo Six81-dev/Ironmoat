@@ -1,0 +1,189 @@
+import { Sfx } from './sfx.js';
+import { Ambience } from './ambience.js';
+import { Music } from './music.js';
+
+// Turns what the game reports (its event queue and its state each frame)
+// into sound. `panAt(x, y)` maps a map position to stereo pan, -1..1, and a
+// loudness scale for things far off screen.
+
+const MOOD = { muster: 'calm', arm: 'build', siege: 'siege', mend: 'mend' };
+const TIMED = new Set(['arm', 'siege', 'mend']);
+
+export class SoundDirector {
+  constructor(engine, panAt = () => ({ pan: 0, vol: 1 })) {
+    this.e = engine;
+    this.sfx = new Sfx(engine);
+    this.amb = new Ambience(engine);
+    this.music = new Music(engine);
+    this.panAt = panAt;
+    this.game = null;
+    this.launched = new Set();
+    this.whistled = new Set();
+    this.lastTick = 0;
+    this.lastWarn = 0;
+    this.frames = 0;
+  }
+
+  setGame(game) {
+    this.game = game;
+    this.launched.clear();
+    this.whistled.clear();
+    this.lastTick = 0;
+    this.music.setEra(game.era.id);
+    this.music.setMood(MOOD[game.phase] || 'calm');
+  }
+
+  // Title screen: quiet score in the given era's colours.
+  title(eraId) {
+    this.music.setEra(eraId);
+    this.music.setMood('title');
+  }
+
+  at(x, y) {
+    return this.panAt(x, y);
+  }
+
+  handleEvents(events, game = this.game) {
+    if (!this.e.running || !game) return;
+    const s = this.sfx;
+    const era = game.era.id;
+    for (const ev of events) {
+      const p = ev.x !== undefined ? this.at(ev.x, ev.y) : { pan: 0, vol: 1 };
+      switch (ev.type) {
+        case 'phase':
+          this.music.setMood(MOOD[ev.phase] || 'calm');
+          if (ev.warning > 0) {
+            s.phaseWarning(ev.phase);
+            this.lastWarn = Math.ceil(ev.warning);
+          }
+          break;
+        case 'phaseStart':
+          s.phaseStart(ev.phase);
+          break;
+        case 'homeChosen':
+          s.homeChosen();
+          break;
+        case 'emplPlaced':
+          s.emplPlaced(p.pan, era);
+          break;
+        case 'fire':
+          s.fire(ev.kind, p.pan, p.vol);
+          break;
+        case 'noShot':
+          s.dryFire(p.pan);
+          break;
+        case 'impact':
+          if (ev.owner === 'player') s.impact(ev.kind, ev.water, p.pan, p.vol);
+          else s.enemyImpact(era, ev.water, false, p.pan, p.vol * 0.85);
+          break;
+        case 'shipHit':
+          s.shipHit(game.stage, p.pan, p.vol);
+          break;
+        case 'sink':
+          s.sink(game.stage, ev.ship === 'flagship', p.pan, p.vol);
+          break;
+        case 'wallBroken':
+          s.wallBroken(p.pan, ev.by === 'sapper' ? 0.6 : 0.9);
+          break;
+        case 'scorched':
+          s.fireRoar(p.pan, 0.6 * p.vol);
+          break;
+        case 'emplHit':
+          s.emplHit(p.pan, p.vol);
+          break;
+        case 'emplLost':
+          s.emplLost(p.pan, p.vol);
+          break;
+        case 'landing':
+          s.landing(p.pan);
+          break;
+        case 'sapperDig':
+          s.sapperDig(p.pan);
+          break;
+        case 'sapperKilled':
+          s.sapperKilled(p.pan);
+          break;
+        case 'keepWrecked':
+          s.keepWrecked(p.pan);
+          break;
+        case 'wave':
+          s.wave(era);
+          break;
+        case 'flagship':
+          s.flagship();
+          break;
+        case 'quota':
+          s.quota();
+          break;
+        case 'rotate':
+          s.rotate();
+          break;
+        case 'pieceDropped':
+          s.stoneDrop(0, ev.newlyClaimed);
+          break;
+        case 'gameOver':
+          this.music.setMood('off');
+          if (ev.result === 'won') s.win();
+          else s.lose();
+          break;
+      }
+    }
+  }
+
+  // Once a frame: enemy shots, countdown ticks, ambience and music.
+  update(game = this.game, { playing = true } = {}) {
+    if (!this.e.running) return;
+    if (game && playing) {
+      this.enemyShots(game);
+      this.countdown(game);
+    }
+    this.amb.update({ siege: !!game && playing && game.phase === 'siege' && !game.warning, era: game ? game.era.id : 'catapult' });
+    this.music.update();
+  }
+
+  // Enemy shots are queued with a delay for volleys, so their launch and the
+  // incoming whistle are taken from the projectiles themselves.
+  enemyShots(game) {
+    const era = game.era.id;
+    for (const pr of game.projectiles) {
+      if (pr.owner !== 'enemy') continue;
+      if (pr.t >= 0 && !this.launched.has(pr.id)) {
+        this.launched.add(pr.id);
+        const p = this.at(pr.x0, pr.y0);
+        this.sfx.shipFire(era, p.pan, 0.55 * p.vol);
+      }
+      const lead = Math.min(1.1, pr.dur * 0.7);
+      if (pr.t >= pr.dur - lead && !this.whistled.has(pr.id)) {
+        this.whistled.add(pr.id);
+        const p = this.at(pr.x1, pr.y1);
+        this.sfx.incoming(era, Math.max(0.2, pr.dur - pr.t), p.pan, 0.35 * p.vol);
+      }
+    }
+    if (++this.frames % 120 === 0 && this.launched.size > 64) {
+      const live = new Set(game.projectiles.map((pr) => pr.id));
+      for (const set of [this.launched, this.whistled]) for (const id of set) if (!live.has(id)) set.delete(id);
+    }
+  }
+
+  // Ticks through the heads-up countdown and the last 3 seconds of a timer.
+  countdown(game) {
+    if (game.warning) {
+      const n = Math.ceil(game.warnLeft);
+      if (n !== this.lastWarn) {
+        this.lastWarn = n;
+        if (n >= 1) this.sfx.tick(false);
+      }
+      this.lastTick = 0;
+      return;
+    }
+    if (!TIMED.has(game.phase)) {
+      this.lastTick = 0;
+      return;
+    }
+    const n = Math.ceil(game.phaseTime);
+    if (n !== this.lastTick) {
+      if (this.lastTick && n >= 1 && n <= 3) this.sfx.tick(n === 1);
+      this.lastTick = n;
+    }
+  }
+}
