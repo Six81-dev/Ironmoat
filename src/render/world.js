@@ -83,7 +83,11 @@ export class WorldView {
     this.controls.maxPolarAngle = Math.PI * 0.42;
     this.controls.minDistance = 14;
     this.controls.maxDistance = 70;
-    this.controls.enablePan = false;
+    // Touch: one finger belongs to the game (aim, drag stone), two fingers
+    // pinch-zoom and pan. The mouse has no pan button, so it can't pan.
+    this.controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_PAN };
+    this.controls.enablePan = true;
+    this.controls.screenSpacePanning = false;
 
     this.env = new Environment(r, this.scene, q.shadows, q.softShadows);
     this.sun = this.env.sun;
@@ -113,6 +117,48 @@ export class WorldView {
     if (this.post) this.post.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.fitCamera();
+  }
+
+  // Frames the map for the screen shape. Wide screens get the classic view;
+  // narrow and portrait screens pull back (and look down more steeply) until
+  // the whole coast fits across, and can pinch in from there.
+  fitCamera() {
+    if (!this.w) return;
+    const cx = this.w / 2;
+    const tz = this.h / 2 + 1.5;
+    const aspect = this.camera.aspect;
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const base = Math.hypot(31, 23.5);
+    const fit = (this.w - 6) / 2 / (halfTan * aspect);
+    const dist = Math.max(base, fit);
+    // Tilt from vertical: the classic angle, steeper as the view pulls back.
+    const t = Math.min(1, (dist - base) / base);
+    const tilt = THREE.MathUtils.lerp(Math.atan2(23.5, 31), 0.45, t);
+    this.controls.maxDistance = Math.max(70, dist * 1.15);
+    this.controls.target.set(cx, 0, tz);
+    this.camera.position.set(cx, dist * Math.cos(tilt), tz + dist * Math.sin(tilt));
+    this.controls.update();
+  }
+
+  // Two-finger pans stay over the map, and fog keeps its distance from the
+  // camera so a pulled-back view isn't washed out.
+  clampView() {
+    const c = this.controls;
+    if (!this.w) return;
+    const tx = Math.min(this.w, Math.max(0, c.target.x));
+    const tz = Math.min(this.h, Math.max(0, c.target.z));
+    if (tx !== c.target.x || tz !== c.target.z) {
+      const dx = tx - c.target.x;
+      const dz = tz - c.target.z;
+      c.target.x = tx;
+      c.target.z = tz;
+      this.camera.position.x += dx;
+      this.camera.position.z += dz;
+    }
+    const d = this.camera.position.distanceTo(c.target);
+    this.scene.fog.near = Math.max(45, d + 6);
+    this.scene.fog.far = Math.max(115, d + 76);
   }
 
   get canvas() {
@@ -131,9 +177,7 @@ export class WorldView {
 
     const cx = w / 2;
     const cz = h / 2;
-    this.controls.target.set(cx, 0, cz + 1.5);
-    this.camera.position.set(cx, 31, cz + 25);
-    this.controls.update();
+    this.fitCamera();
     this.env.apply(game.stage, cx, cz);
     if (this.post) this.post.setEra(this.env.current);
 
@@ -312,12 +356,15 @@ export class WorldView {
     this.pieceGhost = new THREE.InstancedMesh(new THREE.BoxGeometry(0.96, 0.7, 0.96), ghostMat, 6);
     this.pieceGhost.count = 0;
     this.pieceGhost.renderOrder = 2;
+    // Instances move every frame; a cached bounding sphere would cull them.
+    this.pieceGhost.frustumCulled = false;
     this.root.add(this.pieceGhost);
 
     const tintMat = new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.4, depthWrite: false });
     this.previewTint = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.04, 1), tintMat, this.w * this.h);
     this.previewTint.count = 0;
     this.previewTint.renderOrder = 1;
+    this.previewTint.frustumCulled = false;
     this.root.add(this.previewTint);
 
     this.emplGhost = new THREE.Mesh(
@@ -376,6 +423,7 @@ export class WorldView {
     const g = this.game;
     this.time += dt;
     this.controls.update();
+    this.clampView();
     if (this.wallVersion !== g.structVersion) this.syncWalls();
     if (this.claimVersion !== g.claimVersion) this.syncClaimTint();
     if (this.scorchVersion !== g.scorchVersion) this.syncScorch();

@@ -1,27 +1,145 @@
 import { PHASE } from './game.js';
 import { pieceAnchor } from './pieces.js';
+import { CONFIG } from './config.js';
+import { liftedY } from './touch.js';
 
-// Turns mouse and keyboard into game actions and keeps the cursor state the
-// view needs for ghosts and the reticle.
+// Turns mouse, touch and keyboard into game actions and keeps the cursor state
+// the view needs for ghosts and the reticle.
+//
+// Touch, during Mend: put a finger down and the stone appears floating a little
+// above it; drag to line it up and lift to drop it (nothing is dropped where
+// the ghost is red). A second finger cancels the drag, so pinch-zoom is safe,
+// and a quick two-finger tap rotates. Muster and Arm act on a tap (finger up
+// without sliding); Siege fires the moment a finger lands.
 export class Input {
-  constructor(view, { onPause } = {}) {
+  constructor(view, { onPause, touchCfg = CONFIG.touch } = {}) {
     this.view = view;
     this.onPause = onPause;
-    this.state = { hasCursor: false, fx: 0, fy: 0 };
+    this.touchCfg = touchCfg;
+    this.state = { hasCursor: false, fx: 0, fy: 0, dragging: false };
     this.client = null;
     this.previewKey = '';
     this.enabled = false;
+    this.touches = new Map(); // pointerId -> { x, y, x0, y0 }
+    this.drag = null; // pointerId of the finger dragging a stone
+    this.multi = null; // two-finger gesture: { t0, ok }
+    this.tapOk = false; // the current one-finger touch is still a clean tap
 
     const c = view.canvas;
     c.addEventListener('pointermove', (e) => {
-      this.client = [e.clientX, e.clientY];
+      if (e.pointerType === 'touch') this.onTouchMove(e);
+      else this.client = [e.clientX, e.clientY];
     });
-    c.addEventListener('pointerleave', () => {
-      this.client = null;
+    c.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch') this.client = null;
     });
-    c.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    c.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') this.onTouchDown(e);
+      else this.onPointerDown(e);
+    });
+    const up = (e) => {
+      if (e.pointerType === 'touch') this.onTouchUp(e, e.type === 'pointercancel');
+    };
+    c.addEventListener('pointerup', up);
+    c.addEventListener('pointercancel', up);
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => this.onKey(e));
+  }
+
+  // ---- touch -------------------------------------------------------------
+
+  // Point the ghost at the spot `lift` px above the finger.
+  aimLifted(x, y) {
+    const rect = this.view.canvas.getBoundingClientRect();
+    const ly = liftedY(y - rect.top, rect.height, this.touchCfg.liftPx) + rect.top;
+    this.client = [x, ly];
+  }
+
+  onTouchDown(e) {
+    if (!this.enabled || !this.game) return;
+    const t = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+    this.touches.set(e.pointerId, t);
+    const g = this.game;
+    if (this.touches.size === 1) {
+      this.tapOk = true;
+      this.multi = null;
+      if (g.phase === PHASE.MEND && !g.warning) {
+        this.drag = e.pointerId;
+        this.state.dragging = true;
+        this.aimLifted(t.x, t.y);
+      } else if (g.phase === PHASE.SIEGE) {
+        this.client = [t.x, t.y];
+        this.act();
+      } else {
+        this.client = [t.x, t.y];
+      }
+    } else {
+      // A second finger: this is a pinch, pan or two-finger tap, not a drop.
+      this.cancelDrag();
+      this.tapOk = false;
+      this.multi = this.touches.size === 2 ? { t0: e.timeStamp, ok: true } : null;
+    }
+  }
+
+  onTouchMove(e) {
+    const t = this.touches.get(e.pointerId);
+    if (!t) return;
+    t.x = e.clientX;
+    t.y = e.clientY;
+    const slop = this.touchCfg.tapSlopPx;
+    if (Math.hypot(t.x - t.x0, t.y - t.y0) > slop) {
+      this.tapOk = false;
+      if (this.multi) this.multi.ok = false;
+    }
+    if (this.drag === e.pointerId) this.aimLifted(t.x, t.y);
+  }
+
+  onTouchUp(e, cancelled) {
+    const t = this.touches.get(e.pointerId);
+    if (!t) return;
+    this.touches.delete(e.pointerId);
+    const g = this.game;
+    if (this.drag === e.pointerId) {
+      this.drag = null;
+      this.state.dragging = false;
+      if (!cancelled && this.enabled) {
+        this.aimLifted(t.x, t.y);
+        this.refresh();
+        const s = this.state;
+        if (s.pieceAnchor && s.pieceValid && g.dropPiece(s.pieceAnchor[0], s.pieceAnchor[1])) {
+          if (navigator.vibrate) navigator.vibrate(12);
+          this.client = null; // the next stone appears when a finger lands again
+        }
+        // On a red ghost nothing drops, and the ghost stays put to show why.
+      }
+      return;
+    }
+    if (this.multi) {
+      if (this.touches.size === 0) {
+        const quick = e.timeStamp - this.multi.t0 <= this.touchCfg.tapMs;
+        if (this.multi.ok && quick && !cancelled) this.rotate();
+        this.multi = null;
+      }
+      return;
+    }
+    if (this.touches.size === 0 && this.tapOk && !cancelled && g && g.phase !== PHASE.SIEGE) {
+      this.client = [t.x, t.y];
+      this.act();
+      this.client = null;
+    }
+  }
+
+  cancelDrag() {
+    if (this.drag === null) return;
+    this.drag = null;
+    this.state.dragging = false;
+    this.client = null;
+  }
+
+  // Rotate the stone in hand (keyboard R, right-click, the on-screen button or
+  // a two-finger tap).
+  rotate() {
+    if (this.enabled && this.game && this.game.phase === PHASE.MEND) this.game.rotatePiece();
   }
 
   setGame(game) {
@@ -82,15 +200,21 @@ export class Input {
   onPointerDown(e) {
     if (!this.enabled) return;
     this.client = [e.clientX, e.clientY];
+    if (e.button === 2) {
+      this.rotate();
+      return;
+    }
+    if (e.button !== 0) return;
+    this.act();
+  }
+
+  // The primary action at the current cursor: pick a keep, place a weapon,
+  // fire, or drop the stone.
+  act() {
     this.refresh();
     const g = this.game;
     const s = this.state;
     if (!s.hasCursor) return;
-    if (e.button === 2) {
-      if (g.phase === PHASE.MEND) g.rotatePiece();
-      return;
-    }
-    if (e.button !== 0) return;
     switch (g.phase) {
       case PHASE.MUSTER:
         g.chooseKeep(s.tx, s.ty);

@@ -60,6 +60,16 @@ describe('Era table', () => {
     expect(eraFor(99).id).toBe('missile');
   });
 
+  it('gives touch-screen play extra Mend time on top of the era cut', () => {
+    const bonus = CONFIG.touch.mendBonus;
+    expect(bonus).toBeGreaterThan(0);
+    expect(stageConfig(CONFIG, 1, { touch: true }).timers.mend).toBe(20 + bonus);
+    expect(stageConfig(CONFIG, 6, { touch: true }).timers.mend).toBe(15 + bonus);
+    expect(stageConfig(CONFIG, 6).timers.mend).toBe(15);
+    // The touch tunables stay readable on the stage config.
+    expect(stageConfig(CONFIG, 1, { touch: true }).touch.liftPx).toBe(CONFIG.touch.liftPx);
+  });
+
   it('scales the fleet, timers, keeps and pieces with the stage', () => {
     const s1 = stageConfig(CONFIG, 1);
     const s6 = stageConfig(CONFIG, 6);

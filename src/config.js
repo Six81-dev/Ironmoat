@@ -7,6 +7,13 @@ export const CONFIG = {
   // each Arm, Siege and Mend begins (0 turns it off).
   timers: { arm: 10, siege: 25, mend: 20, warning: 3 },
 
+  // Phones and tablets (a coarse primary pointer). A finger hides what it
+  // touches and each stone needs a fresh drag, so Mend gets extra seconds,
+  // added after the era's cut. `liftPx` is how far (CSS px) the dragged stone
+  // floats above the fingertip; `tapMs`/`tapSlopPx` bound a two-finger tap
+  // (which rotates the stone).
+  touch: { mendBonus: 5, liftPx: 72, tapMs: 300, tapSlopPx: 14 },
+
   map: {
     keepCount: 6,
     keepMin: 5,

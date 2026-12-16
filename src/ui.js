@@ -12,6 +12,26 @@ const WEAPON_NOTES = {
   missile: 'Slow launch, then homes on the ship nearest your aim.',
 };
 
+// Hints for finger play; see Input for how touch maps to actions.
+function touchPhaseInfo(phase, era) {
+  const w = era.plural.toLowerCase();
+  switch (phase) {
+    case PHASE.MUSTER:
+      return { name: 'Muster', hint: 'Tap a keep to make it your home keep.' };
+    case PHASE.ARM:
+      return { name: 'Arm', hint: `Tap your claimed (blue) land to place ${w}.` };
+    case PHASE.SIEGE:
+      return {
+        name: 'Siege',
+        hint: era.id === 'missile' ? 'Tap near a ship to launch at it.' : 'Tap to fire. Lead moving ships.',
+      };
+    case PHASE.MEND:
+      return { name: 'Mend', hint: 'Drag to aim the stone, lift to drop. Rotate with the button or a two-finger tap.' };
+    default:
+      return phaseInfo(phase, era);
+  }
+}
+
 function phaseInfo(phase, era) {
   const w = era.plural.toLowerCase();
   const one = era.weapon.toLowerCase();
@@ -109,7 +129,10 @@ export class UI {
       title: $('title-screen'),
       over: $('over-screen'),
       pause: $('pause-screen'),
+      touchMend: $('touch-mend'),
+      touchArm: $('touch-arm'),
     };
+    this.touch = false;
     this.bannerTimer = 0;
     this.lastPieceKey = '';
   }
@@ -249,7 +272,7 @@ export class UI {
         this.el.bannerTitle.textContent = `${phaseBanner(game.phase, game).name} in ${n}`;
       }
     }
-    const info = phaseInfo(game.phase, game.era);
+    const info = (this.touch ? touchPhaseInfo : phaseInfo)(game.phase, game.era);
     this.el.phase.textContent = info.name;
     this.el.hint.textContent = info.hint;
     const len = game.phaseLength || 1;
@@ -276,6 +299,10 @@ export class UI {
 
     const mend = game.phase === PHASE.MEND && game.piece;
     this.el.pieces.classList.toggle('hidden', !mend);
+    if (this.touch) {
+      this.el.touchMend.classList.toggle('hidden', !mend || game.warning);
+      this.el.touchArm.classList.toggle('hidden', game.phase !== PHASE.ARM || game.warning);
+    }
     if (mend) {
       const key = JSON.stringify([game.piece.cells, game.nextPiece && game.nextPiece.cells]);
       if (key !== this.lastPieceKey) {

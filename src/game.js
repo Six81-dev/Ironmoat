@@ -33,8 +33,9 @@ const HEADINGS = [
 export class Game {
   // `cfg` is the base config; the stage's era scales it (see eras.js).
   // `score` carries over between stages, and `retry` applies the retry perks.
-  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false } = {}) {
-    cfg = stageConfig(cfg, stage, { retry });
+  // `touch` is for touch-screen play, which gets a longer Mend.
+  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false, touch = false } = {}) {
+    cfg = stageConfig(cfg, stage, { retry, touch });
     this.cfg = cfg;
     this.era = cfg.era;
     this.weapon = cfg.weapon;
