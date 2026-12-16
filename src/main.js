@@ -195,16 +195,29 @@ input.setGame(game);
 toTitle();
 
 let last = performance.now();
+// The simulation steps at most STEP seconds at a time, and a slow frame runs
+// several steps, so timers keep real time down to 1 / MAX_FRAME fps. Longer
+// gaps (a background tab) are dropped rather than played out at once.
+const STEP = 0.05;
+const MAX_FRAME = 0.25;
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
   last = now;
-  if (input.enabled && !paused) game.update(dt);
+  if (input.enabled && !paused) {
+    let left = dt;
+    while (left > 1e-6 && game.phase !== PHASE.OVER) {
+      const step = Math.min(STEP, left);
+      game.update(step);
+      left -= step;
+    }
+  }
+  input.tick(dt);
   const events = game.drainEvents();
   view.handleEvents(events);
   ui.handleEvents(events, game);
   sound.handleEvents(events, game);
   input.refresh();
-  view.update(paused ? 0 : dt, input.state);
+  view.update(paused ? 0 : Math.min(dt, 0.1), input.state);
   ui.update(game, dt);
   sound.update(game, { playing: input.enabled && !paused });
   if (game.phase === PHASE.OVER && !overShown) {

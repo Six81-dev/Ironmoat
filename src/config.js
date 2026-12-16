@@ -11,8 +11,9 @@ export const CONFIG = {
   // touches and each stone needs a fresh drag, so Mend gets extra seconds,
   // added after the era's cut. `liftPx` is how far (CSS px) the dragged stone
   // floats above the fingertip; `tapMs`/`tapSlopPx` bound a two-finger tap
-  // (which rotates the stone).
-  touch: { mendBonus: 5, liftPx: 72, tapMs: 300, tapSlopPx: 14 },
+  // (which rotates the stone). `hitAssist` widens a shot's reach on ships by
+  // this many tiles, since a fingertip can't aim as finely as a mouse.
+  touch: { mendBonus: 5, liftPx: 72, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3 },
 
   map: {
     keepCount: 6,
@@ -68,8 +69,8 @@ export const CONFIG = {
     },
     mortar: {
       range: 18,
-      flightBase: 1.4,
-      flightPerTile: 0.06,
+      flightBase: 1.1,
+      flightPerTile: 0.05,
       apexBase: 6,
       apexPerTile: 0.2,
       splash: 1.5, // covers a 3 x 3 block, good against sappers
@@ -140,7 +141,7 @@ export const CONFIG = {
       mendCut: 1,
       keepCount: 6,
       coastWobble: 4.5,
-      bargeScale: 1.3,
+      bargeScale: 1.15,
       galleyChance: 0,
       armouredChance: 0,
       flagship: false,
@@ -157,11 +158,11 @@ export const CONFIG = {
       plural: 'Cannons',
       extraWaves: 1,
       extraShips: 1,
-      mendCut: 2,
+      mendCut: 1,
       keepCount: 5,
       coastWobble: 5,
       bargeScale: 1.1,
-      galleyChance: 0.2,
+      galleyChance: 0.15,
       armouredChance: 0,
       flagship: false,
       shipSpeed: 1.1,
@@ -177,12 +178,12 @@ export const CONFIG = {
       plural: 'Mortars',
       extraWaves: 1,
       extraShips: 1,
-      mendCut: 3,
+      mendCut: 2,
       keepCount: 5,
       coastWobble: 5.5,
-      bargeScale: 1.2,
+      bargeScale: 1.1,
       galleyChance: 0.25,
-      armouredChance: 0.3,
+      armouredChance: 0.2,
       flagship: false,
       shipSpeed: 1.15,
       shipFire: 0.85,
@@ -217,7 +218,7 @@ export const CONFIG = {
       plural: 'Missile launchers',
       extraWaves: 2,
       extraShips: 2,
-      mendCut: 5,
+      mendCut: 4,
       keepCount: 4,
       coastWobble: 6,
       bargeScale: 1.2,
@@ -247,6 +248,10 @@ export const CONFIG = {
     bargeChance: 0.3,
     quota: 10,
     winAfloatBelow: 3,
+    // After the last wave, ships that can't reach a held keep sail home at
+    // each Mend, and after this many Mends the whole fleet does, so a stage
+    // can't stall with ships idling out of range.
+    finalRounds: 2,
   },
 
   ships: {
