@@ -17,7 +17,7 @@ import {
 } from './models.js';
 import { clonePbr } from './materials.js';
 import { makeWeapon, makeProjectile } from './weapons.js';
-import { makeShip } from './fleet.js';
+import { makeShip, animateShip, prewarmFleet } from './fleet.js';
 import { Effects } from './effects.js';
 import { Environment } from './environment.js';
 import { makeHeightField, buildTerrain, WATER_Y, MARGIN } from './terrain.js';
@@ -213,6 +213,8 @@ export class WorldView {
     const cz = h / 2;
     this.fitCamera();
     this.env.apply(game.stage, cx, cz);
+    // Build this era's ship models now, not mid-wave on first spawn.
+    prewarmFleet(game.stage);
     if (this.post) this.post.setEra(this.env.current);
 
     this.field = makeHeightField(game.map, w, h, game.map.seed ?? 1);
@@ -611,7 +613,8 @@ export class WorldView {
       }
       const bob = Math.sin(this.time * 2 + s.id) * 0.05;
       v.group.position.set(s.x, WATER_Y + 0.05 + bob - s.sinking * 0.45, s.y);
-      v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 + s.sinking * 0.5, v.angle, s.sinking * 0.25);
+      v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 + s.sinking * 0.5, v.angle, Math.sin(this.time * 1.1 + s.id * 1.7) * 0.025 + s.sinking * 0.25);
+      animateShip(v, this.time, s.id);
       if (v.troops) v.troops.visible = !s.landed;
       if (v.radar) v.radar.rotation.y = this.time * 3;
       if (v.flame) {
