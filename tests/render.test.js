@@ -64,6 +64,18 @@ describe('height field', () => {
     expect(field.heightAt(map.w / 2, -15)).toBeLessThan(WATER_Y);
     expect(field.heightAt(map.w / 2, map.h + 10)).toBeGreaterThan(WATER_Y);
   });
+
+  it('rises into hills inland and on the flanks, with open sea out front', () => {
+    expect(field.heightAt(map.w / 2, map.h + 60)).toBeGreaterThan(5);
+    expect(field.heightAt(-60, map.h)).toBeGreaterThan(5);
+    expect(field.heightAt(map.w + 60, map.h)).toBeGreaterThan(5);
+    expect(field.heightAt(map.w / 2, -200)).toBeLessThan(-1);
+    // The coast carries on past both sides: sea in front, land behind.
+    for (const x of [-40, map.w + 40]) {
+      expect(field.heightAt(x, -40)).toBeLessThan(WATER_Y);
+      expect(field.heightAt(x, map.h)).toBeGreaterThan(WATER_Y);
+    }
+  });
 });
 
 describe('quality tiers', () => {

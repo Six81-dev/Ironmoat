@@ -81,7 +81,7 @@ export class WorldView {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0xa9c9e4, 45, 115);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1400);
     this.controls = new OrbitControls(this.camera, r.domElement);
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: null };
     this.controls.enableDamping = true;
@@ -229,9 +229,17 @@ export class WorldView {
       this.camera.position.x += dx;
       this.camera.position.z += dz;
     }
+    // Never sink into the hills beyond the board.
+    if (this.field) {
+      const p = this.camera.position;
+      const floor = this.field.heightAt(p.x, p.z) + 3;
+      if (p.y < floor) p.y = floor;
+    }
     const d = this.camera.position.distanceTo(c.target);
+    // The far reach stretches so hills and sea fade into the sky at the
+    // horizon rather than ending.
     this.scene.fog.near = Math.max(45, d + 6);
-    this.scene.fog.far = Math.max(115, d + 76);
+    this.scene.fog.far = Math.max(230, d + 190);
   }
 
   get canvas() {
@@ -243,6 +251,8 @@ export class WorldView {
   setGame(game) {
     this.game = game;
     for (const c of [...this.root.children]) this.root.remove(c);
+    // The ground and sea are rebuilt for every stage; free the old ones.
+    for (const m of [this.terrain?.mesh, this.terrain?.farMesh, this.water?.mesh, this.water?.farMesh]) m?.geometry.dispose();
     this.effects.hideAll();
     const { w, h } = game;
     this.w = w;
@@ -260,14 +270,15 @@ export class WorldView {
     this.field = makeHeightField(game.map, w, h, game.map.seed ?? 1);
     this.terrain = buildTerrain(game, this.field);
     this.heightAt = this.terrain.heightAt;
-    this.root.add(this.terrain.mesh);
+    this.root.add(this.terrain.mesh, this.terrain.farMesh);
     this.water = buildWater(this.terrain.bounds, this.terrain.depthTex, this.q.waterSegs);
     this.water.setEra(game.stage);
-    this.root.add(this.water.mesh);
+    this.root.add(this.water.mesh, this.water.farMesh);
     this.effects.setGround((x, z) => Math.max(this.heightAt(x, z), WATER_Y), this.water);
     this.effects.debris.groundAt = this.heightAt;
     this.buildRocks(game);
     this.buildTrees(game);
+    this.buildFarTrees(game);
     this.buildScorch(game);
 
     this.walls = new THREE.InstancedMesh(wallGeometry(), clonePbr(MATS.stone), w * h);
@@ -383,6 +394,73 @@ export class WorldView {
     }
     this.dummy.rotation.set(0, 0, 0);
     this.dummy.scale.set(1, 1, 1);
+  }
+
+  // Sparse forest on the hills beyond, out toward the horizon: one cheap
+  // crown per tree, no shadows, thinning with height, on steep rock and near
+  // the coast. The count scales with the graphics setting.
+  buildFarTrees(game) {
+    const { w, h } = game;
+    const keep = this.q.horizon.trees;
+    const f = this.field;
+    const spots = [];
+    const STEP = 2;
+    for (let z = -70; z < h + 150; z += STEP) {
+      for (let x = -150; x < w + 150; x += STEP) {
+        const ex = Math.max(0, -x, x - w);
+        const ez = Math.max(0, -z, z - h);
+        if (Math.max(ex, ez) <= 18) continue;
+        const e = Math.hypot(ex, ez);
+        const k = (z + 1000) * 4096 + (x + 1000);
+        const px = x + hash(k * 3) * STEP;
+        const pz = z + hash(k * 5) * STEP;
+        if (f.terrainAt(Math.floor(px), Math.floor(pz)) !== T.LAND) continue;
+        // Woods come in patches; fewer trees the further out.
+        const patch = 0.5 + 0.5 * Math.sin(px * 0.11 + Math.sin(pz * 0.07) * 2.5) * Math.cos(pz * 0.09 - px * 0.03);
+        const p = keep * (0.15 + patch * 0.75) * (1 - smooth01((e - 60) / 90) * 0.7);
+        if (hash(k) > p) continue;
+        const y = f.heightAt(px, pz);
+        if (y < 0.05 || y > 17 + hash(k * 13) * 4) continue;
+        const slope = Math.abs(f.heightAt(px + 0.7, pz) - y) + Math.abs(f.heightAt(px, pz + 0.7) - y);
+        if (slope > 0.9) continue;
+        spots.push([px, y, pz, hash(k * 7), hash(k * 11), e < 45]);
+      }
+    }
+    // Trees the camera can get close to keep the full crowns; the rest are
+    // single low-poly shapes.
+    const geos = treeGeometries();
+    const pineMat = mat(0x3e6a3a, { surface: 'plain', roughness: 0.9 });
+    const leafMat = mat(0x5f8a3a, { surface: 'plain', roughness: 0.9 });
+    const n = Math.max(1, spots.length);
+    const sets = [
+      [new THREE.InstancedMesh(geos.pine, pineMat, n), new THREE.InstancedMesh(geos.leafy, leafMat, n)],
+      [
+        new THREE.InstancedMesh(new THREE.ConeGeometry(0.42, 1.5, 6, 1, true).translate(0, 0.8, 0), pineMat, n),
+        new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 0).translate(0, 0.9, 0), leafMat, n),
+      ],
+    ];
+    for (const m of sets.flat()) {
+      m.count = 0;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      this.root.add(m);
+    }
+    for (const [x, y, z, r, r2, near] of spots) {
+      const [pines, leafy] = sets[near ? 0 : 1];
+      const s = near ? 0.9 + r2 * 0.6 : 1.1 + r2 * 0.9;
+      this.dummy.position.set(x, y - 0.1, z);
+      this.dummy.rotation.set(0, r * 6.28, 0);
+      this.dummy.scale.set(s, s * (0.9 + r * 0.4), s);
+      this.dummy.updateMatrix();
+      // Pines take the higher, colder ground.
+      const crown = r < 0.35 + Math.min(0.5, y * 0.05) ? pines : leafy;
+      crown.setMatrixAt(crown.count, this.dummy.matrix);
+      this.tmpColor.setHSL(0.27 + (r2 - 0.5) * 0.08, 0.35 + r * 0.2, 0.5 + r2 * 0.25);
+      crown.setColorAt(crown.count++, this.tmpColor);
+    }
+    this.dummy.rotation.set(0, 0, 0);
+    this.dummy.scale.set(1, 1, 1);
+    this.farTreeCount = spots.length;
   }
 
   buildScorch(game) {
@@ -936,4 +1014,9 @@ export class WorldView {
       }
     }
   }
+}
+
+function smooth01(t) {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
 }
