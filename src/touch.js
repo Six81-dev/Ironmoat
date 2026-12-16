@@ -26,7 +26,31 @@ export function shapeChanged(prevAspect, aspect) {
   return Math.abs(aspect / prevAspect - 1) > 0.2;
 }
 
-// Midpoint and spread of two touch points ({ x, y }), for pan and pinch.
+// Midpoint, spread and angle (radians, screen y down) of two touch points
+// ({ x, y }), for pan, pinch and twist.
 export function twoFinger(a, b) {
-  return { mid: [(a.x + b.x) / 2, (a.y + b.y) / 2], dist: Math.hypot(a.x - b.x, a.y - b.y) };
+  return {
+    mid: [(a.x + b.x) / 2, (a.y + b.y) / 2],
+    dist: Math.hypot(a.x - b.x, a.y - b.y),
+    angle: Math.atan2(b.y - a.y, b.x - a.x),
+  };
+}
+
+// Signed difference between two angles, wrapped into (-PI, PI].
+export function angleDelta(from, to) {
+  let d = (to - from) % (2 * Math.PI);
+  if (d > Math.PI) d -= 2 * Math.PI;
+  if (d <= -Math.PI) d += 2 * Math.PI;
+  return d;
+}
+
+// Which parts of a two-finger gesture are live. Panning always is; pinch-zoom
+// starts once the spread has changed by `pinchStart` (a fraction) since the
+// fingers landed, and twist-rotate once they have turned `twistStartDeg`.
+// Until then a plain pan doesn't wobble the zoom or spin the map. Once a part
+// starts it stays on for the rest of the gesture (`live` carries that over).
+export function gestureLive(start, now, cfg, live = { zoom: false, twist: false }) {
+  const zoom = live.zoom || (start.dist > 8 && Math.abs(now.dist / start.dist - 1) >= cfg.pinchStart);
+  const twist = live.twist || Math.abs(angleDelta(start.angle, now.angle)) >= (cfg.twistStartDeg * Math.PI) / 180;
+  return { zoom, twist };
 }

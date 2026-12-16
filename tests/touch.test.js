@@ -26,7 +26,7 @@ describe('touch drag lift', () => {
   });
 });
 
-import { shapeChanged, twoFinger } from '../src/touch.js';
+import { shapeChanged, twoFinger, angleDelta, gestureLive } from '../src/touch.js';
 
 describe('camera re-framing on resize', () => {
   it('re-frames on the first fit and when the phone turns', () => {
@@ -50,6 +50,32 @@ describe('camera re-framing on resize', () => {
 
 describe('two-finger gesture', () => {
   it('gives the midpoint and spread', () => {
-    expect(twoFinger({ x: 0, y: 0 }, { x: 6, y: 8 })).toEqual({ mid: [3, 4], dist: 10 });
+    const g = twoFinger({ x: 0, y: 0 }, { x: 6, y: 8 });
+    expect(g.mid).toEqual([3, 4]);
+    expect(g.dist).toBe(10);
+    expect(g.angle).toBeCloseTo(Math.atan2(8, 6));
+  });
+
+  it('wraps angle changes across the half turn', () => {
+    expect(angleDelta(Math.PI - 0.1, -Math.PI + 0.1)).toBeCloseTo(0.2);
+    expect(angleDelta(-Math.PI + 0.1, Math.PI - 0.1)).toBeCloseTo(-0.2);
+    expect(angleDelta(0.3, 0.5)).toBeCloseTo(0.2);
+  });
+
+  const cfg = { pinchStart: 0.12, twistStartDeg: 14 };
+  const at = (dist, deg) => ({ dist, angle: (deg * Math.PI) / 180 });
+
+  it('keeps a pan a pan: small spread and angle changes start nothing', () => {
+    expect(gestureLive(at(200, 0), at(215, 8), cfg)).toEqual({ zoom: false, twist: false });
+  });
+
+  it('starts zoom on a real pinch and twist on a real turn, separately', () => {
+    expect(gestureLive(at(200, 0), at(240, 5), cfg)).toEqual({ zoom: true, twist: false });
+    expect(gestureLive(at(200, 0), at(205, -20), cfg)).toEqual({ zoom: false, twist: true });
+  });
+
+  it('stays on for the rest of the gesture once started', () => {
+    const live = gestureLive(at(200, 0), at(260, 0), cfg);
+    expect(gestureLive(at(200, 0), at(200, 0), cfg, live).zoom).toBe(true);
   });
 });

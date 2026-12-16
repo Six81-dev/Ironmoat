@@ -1,7 +1,7 @@
 import { PHASE } from './game.js';
 import { pieceAnchor } from './pieces.js';
 import { CONFIG } from './config.js';
-import { liftedY, twoFinger } from './touch.js';
+import { liftedY, twoFinger, angleDelta, gestureLive } from './touch.js';
 
 // Held keys that pan the camera: [right, forward] in screen terms.
 const PAN_KEYS = {
@@ -19,11 +19,13 @@ const PAN_SPEED = 18; // tiles per second at the default zoom
 // Turns mouse, touch and keyboard into game actions and keeps the cursor state
 // the view needs for ghosts and the reticle.
 //
-// Touch, during Mend: put a finger down and the stone appears floating a little
-// above it; drag to line it up and lift to drop it (nothing is dropped where
-// the ghost is red). A second finger cancels the drag, so pinch-zoom is safe,
-// and a quick two-finger tap rotates. Muster and Arm act on a tap (finger up
-// without sliding); Siege fires the moment a finger lands.
+// Touch: one finger acts, two fingers move the camera. A tap (finger up
+// without sliding) picks a keep, places a weapon, fires, or drops the stone
+// where it lands. During Mend, sliding one finger instead floats the stone a
+// little above it to line it up, and lifting drops it (nothing is dropped where
+// the ghost is red). Two fingers pan, pinch-zoom and twist-rotate the view; a
+// second finger cancels whatever the first was doing, so a gesture never
+// fires or drops. A quick two-finger tap rotates the stone.
 export class Input {
   constructor(view, { onPause, touchCfg = CONFIG.touch } = {}) {
     this.view = view;
@@ -36,7 +38,9 @@ export class Input {
     this.touches = new Map(); // pointerId -> { x, y, x0, y0 }
     this.drag = null; // pointerId of the finger dragging a stone
     this.multi = null; // two-finger gesture: { t0, ok }
-    this.pinch = null; // last two-finger midpoint and spread, for pan and zoom
+    this.pinch = null; // last two-finger midpoint, spread and angle
+    this.pinchStart = null; // the same when the gesture (re)started
+    this.live = null; // which of zoom and twist have kicked in (gestureLive)
     this.tapOk = false; // the current one-finger touch is still a clean tap
     this.panKeys = new Set(); // held camera keys (see PAN_KEYS)
 
@@ -93,15 +97,12 @@ export class Input {
     if (this.touches.size === 1) {
       this.tapOk = true;
       this.multi = null;
+      // The ghost or reticle sits under the finger until it slides; a Mend
+      // drag then floats the stone above the finger (see onTouchMove).
+      this.client = [t.x, t.y];
       if (g.phase === PHASE.MEND && !g.warning) {
         this.drag = e.pointerId;
         this.state.dragging = true;
-        this.aimLifted(t.x, t.y);
-      } else if (g.phase === PHASE.SIEGE) {
-        this.client = [t.x, t.y];
-        this.act();
-      } else {
-        this.client = [t.x, t.y];
       }
     } else {
       // A second finger: this is a pinch, pan or two-finger tap, not a drop.
@@ -112,10 +113,14 @@ export class Input {
     }
   }
 
-  // Two fingers pan and pinch-zoom the map; a third finger is ignored.
+  // Two fingers pan, pinch-zoom and twist the map; a third finger is ignored.
+  // Zoom and twist only start past a small threshold, so a pan stays a pan.
   startPinch() {
     const [a, b] = this.touches.values();
     this.pinch = this.touches.size >= 2 ? twoFinger(a, b) : null;
+    this.pinchStart = this.pinch;
+    if (!this.pinch) this.live = null;
+    else if (!this.live) this.live = { zoom: false, twist: false };
   }
 
   movePinch() {
@@ -123,8 +128,10 @@ export class Input {
     const [a, b] = this.touches.values();
     const now = twoFinger(a, b);
     const prev = this.pinch;
-    const scale = prev.dist > 8 && now.dist > 8 ? now.dist / prev.dist : 1;
-    this.view.touchGesture(prev.mid, now.mid, scale);
+    this.live = gestureLive(this.pinchStart, now, this.touchCfg, this.live);
+    const scale = this.live.zoom && prev.dist > 8 && now.dist > 8 ? now.dist / prev.dist : 1;
+    const turn = this.live.twist ? angleDelta(prev.angle, now.angle) : 0;
+    this.view.touchGesture(prev.mid, now.mid, scale, turn);
     this.pinch = now;
   }
 
@@ -138,8 +145,11 @@ export class Input {
       this.tapOk = false;
       if (this.multi) this.multi.ok = false;
     }
-    if (this.drag === e.pointerId) this.aimLifted(t.x, t.y);
-    else if (this.pinch) this.movePinch();
+    if (this.drag === e.pointerId) {
+      if (this.tapOk) this.client = [t.x, t.y];
+      else this.aimLifted(t.x, t.y);
+    } else if (this.pinch) this.movePinch();
+    else if (this.touches.size === 1) this.client = [t.x, t.y];
   }
 
   onTouchUp(e, cancelled) {
@@ -153,7 +163,10 @@ export class Input {
       this.drag = null;
       this.state.dragging = false;
       if (!cancelled && this.enabled) {
-        this.aimLifted(t.x, t.y);
+        // A tap drops where it landed; a drag drops where the floating
+        // stone was shown.
+        if (this.tapOk) this.client = [t.x, t.y];
+        else this.aimLifted(t.x, t.y);
         this.refresh();
         const s = this.state;
         if (s.pieceAnchor && g.tryDrop(s.pieceAnchor[0], s.pieceAnchor[1])) {
@@ -173,11 +186,13 @@ export class Input {
       }
       return;
     }
-    if (this.touches.size === 0 && this.tapOk && !cancelled && g && g.phase !== PHASE.SIEGE) {
+    // A clean one-finger tap acts when the finger lifts, so the start of a
+    // two-finger gesture never fires a shot.
+    if (this.touches.size === 0 && this.tapOk && !cancelled && g) {
       this.client = [t.x, t.y];
       this.act();
-      this.client = null;
     }
+    if (this.touches.size === 0 && g && g.phase !== PHASE.SIEGE) this.client = null;
   }
 
   cancelDrag() {

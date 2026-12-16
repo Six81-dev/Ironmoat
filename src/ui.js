@@ -102,6 +102,10 @@ export function saveHighScore(entry) {
 
 const SHIP_NAMES = { skiff: 'Skiff', barge: 'Troop barge', galley: 'Fire galley', flagship: 'Flagship' };
 
+// Notices: how long each stays up, its fade-out, and how many show at once.
+const TOAST_MS = 2600;
+const TOAST_FADE_MS = 500;
+const TOAST_MAX = 3;
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const $ = (id) => document.getElementById(id);
 
@@ -267,18 +271,48 @@ export class UI {
     this.bannerTimer = secs;
   }
 
-  toast(text, kind = '', icon = '') {
-    const d = document.createElement('div');
-    d.className = 'toast ' + kind + (icon ? ' has-icon' : '');
-    if (icon) {
-      const img = document.createElement('img');
-      img.src = toastIcon(icon);
-      img.alt = '';
-      d.appendChild(img);
+  // Short notices above the bottom edge. They never pile up: a notice whose
+  // `key` (its text, or a shared slot such as 'feedback') is already showing
+  // just updates that one and keeps it up; at most TOAST_MAX show at once,
+  // the oldest leaving first.
+  toast(text, kind = '', icon = '', key = text) {
+    this.toastsLive ||= new Map(); // key -> { d, label, timers }
+    let t = this.toastsLive.get(key);
+    if (!t) {
+      const d = document.createElement('div');
+      const label = document.createElement('span');
+      d.append(label);
+      t = { d, label, img: null, timers: [] };
+      this.toastsLive.set(key, t);
+      this.el.toasts.appendChild(d);
+      while (this.toastsLive.size > TOAST_MAX) this.dropToast(this.toastsLive.keys().next().value);
     }
-    d.appendChild(document.createTextNode(text));
-    this.el.toasts.appendChild(d);
-    setTimeout(() => d.remove(), 2600);
+    t.d.className = 'toast ' + kind + (icon ? ' has-icon' : '');
+    if (icon && !t.img) {
+      t.img = document.createElement('img');
+      t.img.alt = '';
+      t.d.prepend(t.img);
+    }
+    if (icon) {
+      t.img.src = toastIcon(icon);
+    } else if (t.img) {
+      t.img.remove();
+      t.img = null;
+    }
+    t.label.textContent = text;
+    for (const id of t.timers) clearTimeout(id);
+    t.timers = [
+      setTimeout(() => t.d.classList.add('out'), TOAST_MS - TOAST_FADE_MS),
+      setTimeout(() => this.dropToast(key), TOAST_MS),
+    ];
+  }
+
+  dropToast(key) {
+    const t = this.toastsLive.get(key);
+    if (!t) return;
+    for (const id of t.timers) clearTimeout(id);
+    t.d.remove();
+    this.toastsLive.delete(key);
   }
 
   handleEvents(events, game) {
@@ -341,10 +375,10 @@ export class UI {
           this.toast(`${e.count} ship${e.count === 1 ? '' : 's'} turn${e.count === 1 ? 's' : ''} for home`, 'good', TOAST_ICONS.fleetWithdraws);
           break;
         case 'dropBlocked':
-          this.toast(e.why || "Can't build there", 'muted');
+          this.toast(e.why || "Can't build there", 'muted', '', 'feedback');
           break;
         case 'noShot':
-          this.toast(e.reason === 'range' ? 'Out of range' : 'Reloading…', 'muted');
+          this.toast(e.reason === 'range' ? 'Out of range' : 'Reloading…', 'muted', '', 'feedback');
           break;
         case 'mendResult': {
           const parts = [`${e.held} keep${e.held === 1 ? '' : 's'} held +${fmt(e.keepPts)}`, `${e.tiles} tiles +${fmt(e.tilePts)}`];

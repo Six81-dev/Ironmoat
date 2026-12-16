@@ -63,6 +63,7 @@ function scorchTexture() {
 const PORTRAIT_ASPECT = 0.85;
 // Tiles across an upright phone once the home keep is chosen.
 const PORTRAIT_SPAN = 22;
+const UP = new THREE.Vector3(0, 1, 0);
 
 export class WorldView {
   constructor(container) {
@@ -188,17 +189,21 @@ export class WorldView {
   }
 
   // A two-finger step: the ground under the fingers' old midpoint `a` follows
-  // them to the new midpoint `b`, and the view zooms by `scale` (above 1 is a
-  // pinch out, so closer). Points are client [x, y].
-  touchGesture(a, b, scale) {
+  // them to the new midpoint `b`, the view zooms by `scale` (above 1 is a
+  // pinch out, so closer) and turns with the fingers by `turn` radians
+  // (positive is clockwise on screen). Points are client [x, y].
+  touchGesture(a, b, scale, turn = 0) {
     const c = this.controls;
     const cam = this.camera;
     const anchor = this.groundPoint(a[0], a[1]);
-    if (scale !== 1) {
+    if (scale !== 1 || turn) {
       const off = this.tmpV.copy(cam.position).sub(c.target);
-      const len = THREE.MathUtils.clamp(off.length() / scale, c.minDistance, c.maxDistance);
-      off.setLength(len);
+      if (scale !== 1) off.setLength(THREE.MathUtils.clamp(off.length() / scale, c.minDistance, c.maxDistance));
+      // Orbiting the camera one way turns the map the other way on screen,
+      // so the map follows the fingers.
+      if (turn) off.applyAxisAngle(UP, turn);
       cam.position.copy(c.target).add(off);
+      cam.lookAt(c.target);
     }
     cam.updateMatrixWorld();
     const now = this.groundPoint(b[0], b[1]);
