@@ -9,18 +9,22 @@ import {
   makeKeep,
   makeSapper,
   makeBonusPlot,
+  waveFlag,
+  boulderGeometry,
+  treeGeometries,
+  mat,
 } from './models.js';
+import { clonePbr } from './materials.js';
 import { makeWeapon, makeProjectile } from './weapons.js';
 import { makeShip } from './fleet.js';
 import { Effects } from './effects.js';
+import { Environment } from './environment.js';
+import { makeHeightField, buildTerrain, WATER_Y, MARGIN } from './terrain.js';
+import { buildWater } from './water.js';
+import { makePost } from './post.js';
+import { quality } from './quality.js';
 
-// Sky and fog shift a little with each era, from clear ancient skies to
-// industrial haze and a modern dusk.
-const ERA_SKY = [0x9cc6e6, 0xa9c8dc, 0xb4c4cf, 0xb9bfc4, 0xa7a9ab, 0x9fb2c9];
-const GUNPOWDER = new Set(['cannon', 'mortar', 'artillery', 'missile']);
-
-const WATER_Y = -0.3;
-const TOP = { [T.WATER]: -0.95, [T.SAND]: -0.12, [T.LAND]: 0, [T.ROCK]: 0 };
+const SHIP_LEN = { skiff: 1.65, barge: 1.85, galley: 2.1, flagship: 3.1 };
 
 function hash(i) {
   let x = (i * 374761393) ^ 0x5bd1e995;
@@ -28,22 +32,48 @@ function hash(i) {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
+// Soft charred-ground decal texture for scorch marks.
+function scorchTexture() {
+  const n = 64;
+  const d = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const dx = (x + 0.5) / n - 0.5;
+      const dy = (y + 0.5) / n - 0.5;
+      const a = Math.atan2(dy, dx);
+      const r = Math.hypot(dx, dy) * 2 * (1 + Math.sin(a * 5) * 0.08 + Math.sin(a * 11 + 1) * 0.05);
+      const i = (y * n + x) * 4;
+      const ember = r > 0.25 && r < 0.45 ? 0.12 * Math.max(0, Math.sin(a * 7 + r * 20)) : 0;
+      d[i] = 24 + ember * 255;
+      d[i + 1] = 18 + ember * 70;
+      d[i + 2] = 14;
+      d[i + 3] = Math.round(Math.max(0, Math.min(1, (1 - r) * 1.6)) * 235);
+    }
+  }
+  const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 // WorldView owns the Three.js scene and mirrors a Game's state each frame.
 export class WorldView {
   constructor(container) {
     this.container = container;
-    const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const q = quality();
+    this.q = q;
+    const r = new THREE.WebGLRenderer({ antialias: !q.post, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    r.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    r.toneMappingExposure = 1;
     container.appendChild(r.domElement);
     this.renderer = r;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x9cc6e6);
-    this.scene.fog = new THREE.Fog(0x9cc6e6, 55, 120);
+    this.scene.fog = new THREE.Fog(0xa9c9e4, 45, 115);
 
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
     this.controls = new OrbitControls(this.camera, r.domElement);
@@ -55,31 +85,22 @@ export class WorldView {
     this.controls.maxDistance = 70;
     this.controls.enablePan = false;
 
-    const hemi = new THREE.HemisphereLight(0xdfeeff, 0x4a5a3a, 1.1);
-    this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff1d8, 2.2);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -32;
-    sun.shadow.camera.right = 32;
-    sun.shadow.camera.top = 32;
-    sun.shadow.camera.bottom = -32;
-    sun.shadow.camera.far = 120;
-    sun.shadow.bias = -0.0006;
-    sun.shadow.normalBias = 0.02;
-    this.sun = sun;
-    this.scene.add(sun);
-    this.scene.add(sun.target);
+    this.env = new Environment(r, this.scene, q.shadows, q.softShadows);
+    this.sun = this.env.sun;
+    this.post = makePost(r, this.scene, this.camera, q);
 
     this.root = new THREE.Group();
     this.scene.add(this.root);
-    this.effects = new Effects(this.scene);
+    this.effects = new Effects(this.scene, q);
     this.raycaster = new THREE.Raycaster();
     this.ndc = new THREE.Vector2();
     this.dummy = new THREE.Object3D();
     this.tmpColor = new THREE.Color();
+    this.tmpV = new THREE.Vector3();
     this.shake = 0;
     this.time = 0;
+    this.scorchTex = scorchTexture();
+    this.heightAt = () => 0;
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -89,6 +110,7 @@ export class WorldView {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h);
+    if (this.post) this.post.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -112,19 +134,23 @@ export class WorldView {
     this.controls.target.set(cx, 0, cz + 1.5);
     this.camera.position.set(cx, 31, cz + 25);
     this.controls.update();
-    this.sun.position.set(cx - 18, 40, cz + 14);
-    this.sun.target.position.set(cx, 0, cz);
+    this.env.apply(game.stage, cx, cz);
+    if (this.post) this.post.setEra(this.env.current);
 
-    const sky = ERA_SKY[Math.min(ERA_SKY.length, game.stage) - 1];
-    this.scene.background.setHex(sky);
-    this.scene.fog.color.setHex(sky);
-
-    this.buildTerrain(game);
-    this.buildWater(game);
+    this.field = makeHeightField(game.map, w, h, game.map.seed ?? 1);
+    this.terrain = buildTerrain(game, this.field);
+    this.heightAt = this.terrain.heightAt;
+    this.root.add(this.terrain.mesh);
+    this.water = buildWater(this.terrain.bounds, this.terrain.depthTex, this.q.waterSegs);
+    this.water.setEra(game.stage);
+    this.root.add(this.water.mesh);
+    this.effects.setGround((x, z) => Math.max(this.heightAt(x, z), WATER_Y), this.water);
+    this.effects.debris.groundAt = this.heightAt;
     this.buildRocks(game);
+    this.buildTrees(game);
     this.buildScorch(game);
 
-    this.walls = new THREE.InstancedMesh(wallGeometry(), MATS.stone.clone(), w * h);
+    this.walls = new THREE.InstancedMesh(wallGeometry(), clonePbr(MATS.stone), w * h);
     this.walls.castShadow = true;
     this.walls.receiveShadow = true;
     this.walls.count = 0;
@@ -134,14 +160,14 @@ export class WorldView {
 
     this.keepViews = game.keeps.map((k) => {
       const m = makeKeep();
-      m.group.position.set(k.x + 1, 0, k.y + 1);
+      m.group.position.set(k.x + 1, this.groundUnder(k.x + 1, k.y + 1, 1), k.y + 1);
       this.root.add(m.group);
       return m;
     });
 
     this.bonusViews = game.bonusPlots.map((b) => {
       const m = makeBonusPlot();
-      m.group.position.set(b.x + 0.5, 0, b.y + 0.5);
+      m.group.position.set(b.x + 0.5, this.heightAt(b.x + 0.5, b.y + 0.5), b.y + 0.5);
       this.root.add(m.group);
       return m;
     });
@@ -153,94 +179,103 @@ export class WorldView {
     this.buildGhosts();
   }
 
-  buildTerrain(game) {
-    const { w, h } = game;
-    const n = w * h;
-    const mesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }),
-      n,
-    );
-    mesh.receiveShadow = true;
-    const bottom = -1.6;
-    this.baseColors = [];
-    const c = new THREE.Color();
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x;
-        const t = game.map.terrain[i];
-        const top = TOP[t];
-        this.dummy.position.set(x + 0.5, (top + bottom) / 2, y + 0.5);
-        this.dummy.scale.set(1, top - bottom, 1);
-        this.dummy.updateMatrix();
-        mesh.setMatrixAt(i, this.dummy.matrix);
-        const r = hash(i);
-        if (t === T.LAND) c.set(r < 0.5 ? COLORS.grass : COLORS.grassDark);
-        else if (t === T.SAND) c.set(COLORS.sand);
-        else if (t === T.ROCK) c.set(COLORS.grassDark);
-        else c.set(COLORS.seabed);
-        const checker = (x + y) % 2 === 0 ? 0.015 : -0.015;
-        c.offsetHSL(0, 0, checker + (r - 0.5) * 0.04);
-        this.baseColors.push(c.clone());
-        mesh.setColorAt(i, c);
-      }
-    }
-    this.terrain = mesh;
-    this.root.add(mesh);
-  }
-
-  buildWater(game) {
-    const geo = new THREE.PlaneGeometry(game.w + 90, game.h + 90, 64, 56);
-    geo.rotateX(-Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({
-      color: COLORS.water,
-      transparent: true,
-      opacity: 0.82,
-      roughness: 0.25,
-      metalness: 0.15,
-      flatShading: true,
-    });
-    const water = new THREE.Mesh(geo, mat);
-    water.position.set(game.w / 2, WATER_Y, game.h / 2);
-    water.receiveShadow = true;
-    this.water = water;
-    this.waterBase = Float32Array.from(geo.attributes.position.array);
-    this.root.add(water);
+  // Lowest ground under a square footprint, so models never float.
+  groundUnder(x, z, r) {
+    return Math.min(this.heightAt(x - r, z - r), this.heightAt(x + r, z - r), this.heightAt(x - r, z + r), this.heightAt(x + r, z + r), this.heightAt(x, z));
   }
 
   buildRocks(game) {
     const tiles = [];
     for (let i = 0; i < game.map.terrain.length; i++) if (game.map.terrain[i] === T.ROCK) tiles.push(i);
-    const mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.55, 0), new THREE.MeshStandardMaterial({ color: COLORS.rock, flatShading: true, roughness: 1 }), Math.max(1, tiles.length * 2));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    let k = 0;
+    const geos = [boulderGeometry(1), boulderGeometry(2)];
+    const n = Math.max(1, tiles.length * 3);
+    const meshes = geos.map((g) => {
+      const m = new THREE.InstancedMesh(g, mat(0xffffff, { surface: 'rock', scale: 0.9 }), n);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.count = 0;
+      this.root.add(m);
+      return m;
+    });
     for (const i of tiles) {
       const x = i % game.w;
       const y = (i - x) / game.w;
-      for (let j = 0; j < 2; j++) {
+      for (let j = 0; j < 3; j++) {
         const r = hash(i * 3 + j);
-        this.dummy.position.set(x + 0.3 + r * 0.4, 0.15 + j * 0.12, y + 0.3 + hash(i * 7 + j) * 0.4);
-        this.dummy.rotation.set(r * 6, r * 3, r * 2);
-        const s = j === 0 ? 0.9 + r * 0.3 : 0.5 + r * 0.3;
-        this.dummy.scale.set(s, s * 0.8, s);
+        const m = meshes[(i + j) % 2];
+        const px = x + 0.2 + hash(i * 5 + j) * 0.6;
+        const pz = y + 0.2 + hash(i * 7 + j) * 0.6;
+        const s = j === 0 ? 1.05 + r * 0.35 : 0.45 + r * 0.35;
+        this.dummy.position.set(px, this.heightAt(px, pz) + s * 0.12, pz);
+        this.dummy.rotation.set(r * 0.4, r * 6.28, hash(i + j) * 0.4);
+        this.dummy.scale.set(s, s, s * (0.8 + r * 0.4));
         this.dummy.updateMatrix();
-        mesh.setMatrixAt(k++, this.dummy.matrix);
+        m.setMatrixAt(m.count++, this.dummy.matrix);
+        this.tmpColor.setHSL(0.08, 0.05, 0.75 + hash(i * 11 + j) * 0.2);
+        m.setColorAt(m.count - 1, this.tmpColor);
       }
     }
-    mesh.count = k;
     this.dummy.rotation.set(0, 0, 0);
-    this.root.add(mesh);
+    this.dummy.scale.set(1, 1, 1);
+  }
+
+  // Woods on the land beyond the play area, thinning toward the coast.
+  buildTrees(game) {
+    const { w, h } = game;
+    const spots = [];
+    for (let y = -MARGIN; y < h + MARGIN; y++) {
+      for (let x = -MARGIN; x < w + MARGIN; x++) {
+        if (x >= -1 && y >= -1 && x <= w && y <= h) continue;
+        if (this.field.terrainAt(x, y) !== T.LAND) continue;
+        const k = (y + 1000) * 4096 + (x + 1000);
+        const edge = Math.min(Math.abs(x < 0 ? x : x - w), Math.abs(y < 0 ? y : y - h));
+        if (edge > 18 || hash(k) > 0.25 + Math.min(edge, 6) * 0.06) continue;
+        const px = x + 0.2 + hash(k * 3) * 0.6;
+        const pz = y + 0.2 + hash(k * 5) * 0.6;
+        if (this.heightAt(px, pz) < -0.1) continue;
+        spots.push([px, pz, hash(k * 7), hash(k * 11)]);
+      }
+    }
+    const geos = treeGeometries();
+    const trunkMat = mat(0xffffff, { surface: 'wood', scale: 3 });
+    const pineMat = mat(0x3e6a3a, { surface: 'plain', roughness: 0.85 });
+    const leafMat = mat(0x5f8a3a, { surface: 'plain', roughness: 0.85 });
+    const trunks = new THREE.InstancedMesh(geos.trunk, trunkMat, Math.max(1, spots.length));
+    const pines = new THREE.InstancedMesh(geos.pine, pineMat, Math.max(1, spots.length));
+    const leafy = new THREE.InstancedMesh(geos.leafy, leafMat, Math.max(1, spots.length));
+    for (const m of [trunks, pines, leafy]) {
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.count = 0;
+      this.root.add(m);
+    }
+    for (const [x, z, r, r2] of spots) {
+      const s = 0.8 + r2 * 0.6;
+      this.dummy.position.set(x, this.heightAt(x, z) - 0.05, z);
+      this.dummy.rotation.set(0, r * 6.28, 0);
+      this.dummy.scale.set(s, s * (0.9 + r * 0.3), s);
+      this.dummy.updateMatrix();
+      trunks.setMatrixAt(trunks.count++, this.dummy.matrix);
+      const crown = r < 0.55 ? pines : leafy;
+      crown.setMatrixAt(crown.count, this.dummy.matrix);
+      this.tmpColor.setHSL(0.27 + (r2 - 0.5) * 0.08, 0.35 + r * 0.2, 0.55 + r2 * 0.25);
+      crown.setColorAt(crown.count++, this.tmpColor);
+    }
+    this.dummy.rotation.set(0, 0, 0);
+    this.dummy.scale.set(1, 1, 1);
   }
 
   buildScorch(game) {
+    const geo = new THREE.PlaneGeometry(1.3, 1.3);
+    geo.rotateX(-Math.PI / 2);
     const mesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.46, 0.5, 0.04, 9),
-      new THREE.MeshStandardMaterial({ color: 0x1f1813, roughness: 1, flatShading: true }),
+      geo,
+      new THREE.MeshStandardMaterial({ map: this.scorchTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
       game.w * game.h,
     );
     mesh.receiveShadow = true;
     mesh.count = 0;
+    mesh.renderOrder = 2;
     this.scorchMesh = mesh;
     this.scorchTiles = [];
     this.scorchVersion = -1;
@@ -255,14 +290,14 @@ export class WorldView {
       if (!g.scorch[i]) continue;
       const x = i % g.w;
       const y = (i - x) / g.w;
-      const top = TOP[g.map.terrain[i]] ?? 0;
-      const fade = 0.55 + 0.45 * (g.scorch[i] / g.cfg.scorch.rounds);
-      this.dummy.position.set(x + 0.5, top + 0.02, y + 0.5);
+      const top = this.heightAt(x + 0.5, y + 0.5);
+      const fade = 0.6 + 0.4 * (g.scorch[i] / g.cfg.scorch.rounds);
+      this.dummy.position.set(x + 0.5, top + 0.035, y + 0.5);
       this.dummy.rotation.set(0, hash(i) * 6, 0);
       this.dummy.scale.set(fade, 1, fade);
       this.dummy.updateMatrix();
       this.scorchMesh.setMatrixAt(k++, this.dummy.matrix);
-      tiles.push([x + 0.5, top, y + 0.5]);
+      tiles.push([x + 0.5, top, y + 0.5, g.scorch[i] / g.cfg.scorch.rounds]);
     }
     this.dummy.rotation.set(0, 0, 0);
     this.dummy.scale.set(1, 1, 1);
@@ -341,7 +376,6 @@ export class WorldView {
     const g = this.game;
     this.time += dt;
     this.controls.update();
-    this.animateWater();
     if (this.wallVersion !== g.structVersion) this.syncWalls();
     if (this.claimVersion !== g.claimVersion) this.syncClaimTint();
     if (this.scorchVersion !== g.scorchVersion) this.syncScorch();
@@ -354,6 +388,7 @@ export class WorldView {
     this.syncProjectiles();
     this.syncGhosts(ui);
     this.effects.update(dt);
+    this.water.update(this.time, this.wakes || []);
 
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt * 2.5);
@@ -362,20 +397,8 @@ export class WorldView {
     } else {
       this.root.position.set(0, 0, 0);
     }
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  animateWater() {
-    const pos = this.water.geometry.attributes.position;
-    const base = this.waterBase;
-    const t = this.time;
-    for (let i = 0; i < pos.count; i++) {
-      const x = base[i * 3];
-      const z = base[i * 3 + 2];
-      pos.array[i * 3 + 1] = Math.sin(x * 0.7 + t * 1.3) * 0.05 + Math.cos(z * 0.9 + t * 1.1) * 0.05;
-    }
-    pos.needsUpdate = true;
-    this.water.geometry.computeVertexNormals();
+    if (this.post) this.post.render(dt);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   syncWalls() {
@@ -385,15 +408,17 @@ export class WorldView {
       if (g.structures[i] !== S.WALL) continue;
       const x = i % g.w;
       const y = (i - x) / g.w;
-      this.dummy.position.set(x + 0.5, 0, y + 0.5);
-      this.dummy.scale.set(1, 0.92 + hash(i) * 0.16, 1);
+      this.dummy.position.set(x + 0.5, this.heightAt(x + 0.5, y + 0.5) * 0.5, y + 0.5);
+      this.dummy.scale.set(1, 0.94 + hash(i) * 0.12, 1);
+      this.dummy.rotation.y = (Math.floor(hash(i * 3) * 4) * Math.PI) / 2;
       this.dummy.updateMatrix();
       this.walls.setMatrixAt(k, this.dummy.matrix);
-      this.tmpColor.setHSL(0.09, 0.08, 0.56 + (hash(i * 5) - 0.5) * 0.1);
+      this.tmpColor.setHSL(0.08, 0.1, 0.84 + (hash(i * 5) - 0.5) * 0.14);
       this.walls.setColorAt(k, this.tmpColor);
       k++;
     }
     this.dummy.scale.set(1, 1, 1);
+    this.dummy.rotation.set(0, 0, 0);
     this.walls.count = k;
     this.walls.instanceMatrix.needsUpdate = true;
     if (this.walls.instanceColor) this.walls.instanceColor.needsUpdate = true;
@@ -401,24 +426,20 @@ export class WorldView {
     this.wallVersion = this.game.structVersion;
   }
 
+  // Burning ground: low flames, embers and a smoke plume, dying down as the
+  // scorch fades.
   animateScorch(dt) {
-    for (const [x, y, z] of this.scorchTiles) {
-      if (Math.random() < dt * 0.6) {
-        this.effects.burst(x, y + 0.05, z, { count: 1, color: 0xff7a22, speed: 0.15, up: 1.2, gravity: -0.3, size: 0.07, life: 0.9 });
-      }
+    const fx = this.effects;
+    for (const [x, y, z, heat] of this.scorchTiles) {
+      if (Math.random() < dt * 5 * heat) fx.fire(x, y + 0.05, z, { size: 0.22 + heat * 0.15, life: 0.55, rise: 0.8, spread: 0.12, jitter: 0.6, intensity: 3.5 });
+      if (Math.random() < dt * 2) fx.sparks(x, y + 0.1, z, { count: 1, speed: 0.6, life: 0.9, size: 0.04, intensity: 5 });
+      if (Math.random() < dt * 1.5) fx.smoke(x, y + 0.3, z, { size: 0.3, grow: 1.1, color: 0x2c2926, alpha: 0.45, life: 2.4, rise: 0.7 });
     }
   }
 
   syncClaimTint() {
-    const g = this.game;
-    const tint = new THREE.Color(COLORS.playerLight);
-    for (let i = 0; i < this.baseColors.length; i++) {
-      this.tmpColor.copy(this.baseColors[i]);
-      if (g.claimed[i]) this.tmpColor.lerp(tint, 0.38);
-      this.terrain.setColorAt(i, this.tmpColor);
-    }
-    this.terrain.instanceColor.needsUpdate = true;
-    this.claimVersion = g.claimVersion;
+    this.terrain.setClaimed(this.game.claimed);
+    this.claimVersion = this.game.claimVersion;
   }
 
   syncKeeps(ui) {
@@ -430,12 +451,14 @@ export class WorldView {
       const held = k.held && !k.ruined;
       v.roofMat.color.setHex(held ? COLORS.player : COLORS.neutralRoof);
       v.flagMat.color.setHex(k.home ? 0xf2c230 : held ? COLORS.player : 0xe8e2d0);
-      v.flag.rotation.y = Math.sin(this.time * 2 + i) * 0.25;
+      v.flag.rotation.y = Math.sin(this.time * 0.7 + i) * 0.2;
+      waveFlag(v.flag, this.time, i);
       if (k.ruined) {
         v.roofs.forEach((r) => (r.visible = false));
         v.flag.visible = false;
-        v.bodyMat.color.setHex(0x5b554e);
+        v.bodyMat.color.setHex(0x6b655e);
         v.group.rotation.z = 0.06;
+        if (Math.random() < 0.05) this.effects.smoke(v.group.position.x, 1.6, v.group.position.z, { size: 0.4, grow: 1.4, color: 0x34302c, alpha: 0.5, life: 3, rise: 0.8 });
       }
     });
   }
@@ -447,7 +470,8 @@ export class WorldView {
       const lit = g.claimed[g.idx(b.x, b.y)];
       v.gem.rotation.y = this.time * 1.5;
       v.gem.position.y = 0.55 + Math.sin(this.time * 2 + i) * 0.06;
-      v.gem.material.emissive.setHex(lit ? 0xb08000 : 0x4a3400);
+      v.gem.material.emissive.setHex(lit ? 0xffb000 : 0x4a3400);
+      v.gem.material.emissiveIntensity = lit ? 1.6 + Math.sin(this.time * 3 + i) * 0.4 : 1;
       v.group.visible = g.structures[g.idx(b.x, b.y)] !== S.WALL;
     });
   }
@@ -460,7 +484,7 @@ export class WorldView {
       let v = this.emplViews.get(e.id);
       if (!v) {
         v = makeWeapon(e.kind);
-        v.group.position.set(e.x + 1, 0, e.y + 1);
+        v.group.position.set(e.x + 1, this.groundUnder(e.x + 1, e.y + 1, 0.9) + 0.02, e.y + 1);
         v.turret.rotation.y = -e.facing;
         this.root.add(v.group);
         this.emplViews.set(e.id, v);
@@ -470,8 +494,9 @@ export class WorldView {
       d = Math.atan2(Math.sin(d), Math.cos(d));
       v.turret.rotation.y += d * Math.min(1, dt * 12);
       v.animate(e.ready, dt, this.time);
-      if (e.hp < e.maxHp && Math.random() < dt * 2) {
-        this.effects.burst(e.x + 1, 0.6, e.y + 1, { count: 1, color: 0x555555, speed: 0.2, up: 1.2, gravity: -0.5, size: 0.25, life: 1.4 });
+      if (e.hp < e.maxHp) {
+        if (Math.random() < dt * 3) this.effects.smoke(e.x + 1, 0.6, e.y + 1, { size: 0.3, grow: 1.2, color: 0x3a3632, alpha: 0.6, life: 2.2, rise: 0.8 });
+        if (Math.random() < dt * 3) this.effects.fire(e.x + 1, 0.45, e.y + 1, { size: 0.22, life: 0.5, jitter: 0.6 });
       }
     }
     for (const [id, v] of this.emplViews) {
@@ -485,6 +510,8 @@ export class WorldView {
   syncShips(dt) {
     const g = this.game;
     const live = new Set();
+    const wakes = [];
+    const fx = this.effects;
     for (const s of g.ships) {
       live.add(s.id);
       let v = this.shipViews.get(s.id);
@@ -511,18 +538,41 @@ export class WorldView {
         v.flame.visible = s.sinking === 0;
       }
       if (v.pennant) v.pennant.rotation.y = Math.sin(this.time * 3) * 0.3;
+      // Wake data for the water shader: position, heading, length, speed.
+      const moving = s.sinking === 0 ? 1 : Math.max(0, 1 - s.sinking * 2);
+      wakes.push({ x: s.x, z: s.y, fx: Math.cos(v.angle), fz: -Math.sin(v.angle), len: SHIP_LEN[s.type] || 1.8, speed: moving });
       if (s.sinking === 0) {
         for (const local of v.smoke) {
-          if (Math.random() < dt * 5) {
-            const wp = v.group.localToWorld(local.clone());
-            this.effects.burst(wp.x, wp.y, wp.z, { count: 1, color: 0x3a3a3a, speed: 0.15, up: 1.0, gravity: -0.6, size: 0.22, life: 1.6, spread: 0.05 });
+          if (Math.random() < dt * 8) {
+            const wp = v.group.localToWorld(this.tmpV.copy(local));
+            fx.smoke(wp.x, wp.y, wp.z, { size: 0.16, grow: 0.9, color: 0x2e2c2a, alpha: 0.65, life: 2.4, rise: 0.9, spread: 0.08, jitter: 0.05 });
           }
         }
+        if (v.flame && Math.random() < dt * 10) {
+          const wp = v.flame.getWorldPosition(this.tmpV);
+          fx.fire(wp.x, wp.y, wp.z, { size: 0.16, life: 0.35, rise: 0.9, spread: 0.05, jitter: 0.06, intensity: 4 });
+        }
       }
-      if (s.hits > 0 && s.sinking === 0 && Math.random() < dt * 3) {
-        this.effects.burst(s.x, 0.4, s.y, { count: 1, color: 0x444444, speed: 0.2, up: 1.4, gravity: -0.6, size: 0.25, life: 1.2 });
+      // Damaged ships burn: flames on deck and a dark smoke column.
+      if (s.hits > 0 && s.sinking < 0.8) {
+        const L = SHIP_LEN[s.type] || 1.8;
+        const heat = Math.min(1, 0.45 + s.hits * 0.3);
+        if (!v.burnSpots) v.burnSpots = [0, 1, 2].map((k) => new THREE.Vector3((hash(s.id * 3 + k) - 0.5) * L * 0.6, 0.3, (hash(s.id * 7 + k) - 0.5) * 0.3));
+        for (let k = 0; k < Math.min(3, s.hits); k++) {
+          if (Math.random() < dt * 9 * heat) {
+            const wp = v.group.localToWorld(this.tmpV.copy(v.burnSpots[k]));
+            fx.fire(wp.x, wp.y, wp.z, { size: 0.28, life: 0.55, rise: 1.1, spread: 0.12, jitter: 0.12, intensity: 4 });
+          }
+        }
+        if (Math.random() < dt * 4 * heat) {
+          const wp = v.group.localToWorld(this.tmpV.copy(v.burnSpots[0]));
+          fx.smoke(wp.x, wp.y + 0.3, wp.z, { size: 0.3, grow: 1.6, color: 0x24221f, alpha: 0.75, life: 3, rise: 1.0, spread: 0.12 });
+        }
+        if (Math.random() < dt * 3 * heat) fx.sparks(s.x, 0.4, s.y, { count: 1, speed: 1, life: 1, size: 0.05 });
       }
+      if (s.sinking > 0 && Math.random() < dt * 14) fx.bubbles(s.x, s.y, 1);
     }
+    this.wakes = wakes;
     for (const [id, v] of this.shipViews) {
       if (!live.has(id)) {
         this.root.remove(v.group);
@@ -539,7 +589,7 @@ export class WorldView {
       let v = this.sapperViews.get(sp.id);
       const tx = sp.x + 0.5;
       const tz = sp.y + 0.5;
-      const ground = TOP[g.map.terrain[g.idx(sp.x, sp.y)]] ?? 0;
+      const ground = Math.max(WATER_Y - 0.1, this.heightAt(tx, tz));
       if (!v) {
         v = makeSapper();
         v.group.position.set(tx, ground, tz);
@@ -564,7 +614,10 @@ export class WorldView {
         const wx = sp.digTarget % g.w;
         const wy = (sp.digTarget - wx) / g.w;
         v.group.rotation.y = Math.atan2(-(wy - sp.y), wx - sp.x);
-        if (Math.random() < dt * 4) this.effects.burst(wx + 0.5, 0.5, wy + 0.5, { count: 2, color: 0x9a948a, speed: 1, up: 2, size: 0.08, life: 0.5 });
+        if (Math.random() < dt * 4) {
+          this.effects.dust(wx + 0.5, 0.4, wy + 0.5, { count: 1, size: 0.18, color: 0xb0a898, life: 0.8, speed: 0.6, alpha: 0.5 });
+          this.effects.debris.spawn('stone', wx + 0.5, 0.5, wy + 0.5, { count: 1, speed: 1.2, up: 2, size: 0.05, color: 0xd0c8bc, life: 1.5 });
+        }
       }
     }
     for (const [id, v] of this.sapperViews) {
@@ -577,7 +630,7 @@ export class WorldView {
 
   projectilePos(p, t, out) {
     const g = this.game;
-    const endY = g.waterAt(p.x1, p.y1) ? WATER_Y : 0.3;
+    const endY = g.waterAt(p.x1, p.y1) ? WATER_Y : this.heightAt(p.x1, p.y1) + 0.2;
     return out.set(
       p.x0 + (p.x1 - p.x0) * t,
       p.z0 * (1 - t) + endY * t + 4 * p.apex * t * (1 - t),
@@ -588,12 +641,13 @@ export class WorldView {
   syncProjectiles() {
     const g = this.game;
     const live = new Set();
-    const ahead = new THREE.Vector3();
+    const ahead = this.tmpV;
     for (const p of g.projectiles) {
       live.add(p.id);
       let m = this.projViews.get(p.id);
       if (!m) {
         m = makeProjectile(p.kind, p.owner);
+        m.userData.last = null;
         this.root.add(m);
         this.projViews.set(p.id, m);
       }
@@ -604,14 +658,25 @@ export class WorldView {
       if (m.userData.pointed) {
         this.projectilePos(p, Math.min(1.02, t + 0.02), ahead);
         m.lookAt(ahead);
-        if (m.userData.trail && Math.random() < 0.8) {
-          this.effects.burst(m.position.x, m.position.y, m.position.z, { count: 1, color: 0xd8d8d8, speed: 0.1, up: 0.3, gravity: -0.2, size: 0.16, life: 0.8, spread: 0.02 });
-        }
       } else {
         m.rotation.set(t * 9, t * 7, 0);
       }
-      if (p.kind === 'fire' && Math.random() < 0.6) {
-        this.effects.burst(m.position.x, m.position.y, m.position.z, { count: 1, color: 0xff8a2a, speed: 0.1, up: 0.2, gravity: -0.4, size: 0.1, life: 0.4, spread: 0.02 });
+      // Trails: drop puffs at even spacing along the flight path.
+      const last = m.userData.last;
+      const pos = m.position;
+      if (!last) {
+        m.userData.last = pos.clone();
+      } else {
+        const d = last.distanceTo(pos);
+        const step = p.kind === 'missile' ? 0.12 : 0.22;
+        const n = Math.min(8, Math.floor(d / step));
+        if (n) {
+          const dir = pos.clone().sub(last).divideScalar(d);
+          for (let k = 0; k < n; k++) {
+            last.addScaledVector(dir, step);
+            this.effects.trail(p.kind, p.owner, last.x, last.y, last.z);
+          }
+        }
       }
     }
     for (const [id, m] of this.projViews) {
@@ -645,8 +710,8 @@ export class WorldView {
       prev.forEach((i, k) => {
         const x = i % g.w;
         const y = (i - x) / g.w;
-        const top = TOP[g.map.terrain[i]];
-        this.dummy.position.set(x + 0.5, top + 0.03, y + 0.5);
+        const top = this.heightAt(x + 0.5, y + 0.5);
+        this.dummy.position.set(x + 0.5, top + 0.05, y + 0.5);
         this.dummy.updateMatrix();
         this.previewTint.setMatrixAt(k, this.dummy.matrix);
       });
@@ -677,70 +742,66 @@ export class WorldView {
 
   handleEvents(events) {
     const fx = this.effects;
+    const gy = (x, z) => this.heightAt(x, z);
     for (const e of events) {
       switch (e.type) {
         case 'impact':
-          if (e.owner === 'player' && GUNPOWDER.has(e.kind)) {
-            const big = e.kind === 'mortar' || e.kind === 'missile';
-            const y = e.water ? WATER_Y : 0.1;
-            fx.burst(e.x, y, e.y, { count: big ? 22 : 12, color: 0xffa040, speed: big ? 2.6 : 1.8, up: 2.5, size: big ? 0.2 : 0.14, life: 0.45 });
-            fx.burst(e.x, y + 0.2, e.y, { count: big ? 12 : 6, color: 0x4a4a4a, speed: 0.8, up: 1.4, gravity: -0.4, size: big ? 0.4 : 0.28, life: 1.3 });
-            if (big) this.shake = Math.max(this.shake, 0.2);
-          }
-          if (e.water) {
-            fx.burst(e.x, WATER_Y, e.y, { count: e.owner === 'player' ? 16 : 8, color: 0xdff4ff, speed: 1.4, up: 4.5, size: 0.14, life: 0.9 });
-          } else {
-            fx.burst(e.x, 0.1, e.y, { count: 10, color: 0x8b6b45, speed: 1.6, up: 3, size: 0.12, life: 0.7 });
-          }
+          fx.impact(e, gy(e.x, e.y));
+          if (e.owner === 'player' && (e.kind === 'mortar' || e.kind === 'missile')) this.shake = Math.max(this.shake, 0.25);
           if (e.owner === 'enemy') this.shake = Math.max(this.shake, 0.25);
           break;
         case 'wallBroken':
-          fx.burst(e.x, 0.5, e.y, { count: 18, color: 0xa49d90, speed: 2.4, up: 4, size: 0.18, life: 1.0 });
+          fx.wallBroken(e.x, e.y, gy(e.x, e.y));
           this.shake = Math.max(this.shake, 0.4);
           break;
         case 'shipHit':
-          fx.burst(e.x, 0.2, e.y, { count: 12, color: 0x7a4c28, speed: 2, up: 3.5, size: 0.12, life: 0.9 });
+          fx.shipHit(e.x, e.y);
           break;
         case 'sink':
-          fx.burst(e.x, WATER_Y, e.y, { count: 30, color: 0xdff4ff, speed: 2.2, up: 5, size: 0.16, life: 1.2 });
-          fx.burst(e.x, 0.2, e.y, { count: 14, color: 0x6b4426, speed: 2.5, up: 3, size: 0.16, life: 1.4 });
+          fx.sink(e.x, e.y);
           break;
         case 'sapperKilled':
-          fx.burst(e.x, 0.3, e.y, { count: 10, color: 0xa02a22, speed: 1.4, up: 2.5, size: 0.08, life: 0.7 });
+          fx.sapperKilled(e.x, e.y, gy(e.x, e.y));
           break;
         case 'fire': {
           const v = this.emplViews.get(e.emplId);
           if (v) v.kick();
-          if (GUNPOWDER.has(e.kind)) {
-            const a = Math.atan2(e.ty - e.y, e.tx - e.x);
-            const mx = e.x + Math.cos(a) * 0.9;
-            const mz = e.y + Math.sin(a) * 0.9;
-            fx.burst(mx, 0.8, mz, { count: 8, color: 0xffc060, speed: 1.6, up: 1.2, size: 0.12, life: 0.25 });
-            fx.burst(mx, 0.8, mz, { count: 8, color: 0x8a8a8a, speed: 0.7, up: 1.0, gravity: -0.4, size: 0.3, life: 1.4 });
-          } else {
-            fx.burst(e.x, 0.3, e.y, { count: 6, color: 0xb59b74, speed: 1, up: 1.5, size: 0.12, life: 0.6 });
-          }
+          const a = Math.atan2(e.ty - e.y, e.tx - e.x);
+          const ax = Math.cos(a);
+          const az = Math.sin(a);
+          const reach = e.kind === 'mortar' ? 0.3 : e.kind === 'missile' ? 0.5 : 0.95;
+          const y = e.kind === 'mortar' ? 1.0 : e.kind === 'missile' ? 1.1 : 0.75;
+          fx.muzzle(e.x + ax * reach, y, e.y + az * reach, ax, az, e.kind);
           break;
         }
         case 'scorched':
-          fx.burst(e.x, 0.2, e.y, { count: 16, color: 0xff7a22, speed: 1.4, up: 2.5, size: 0.14, life: 0.7 });
-          fx.burst(e.x, 0.3, e.y, { count: 6, color: 0x333333, speed: 0.5, up: 1.4, gravity: -0.5, size: 0.3, life: 1.6 });
+          fx.scorched(e.x, e.y, gy(e.x, e.y));
           break;
-        case 'shipFire':
-          fx.burst(e.x, 0.5, e.y, { count: 5, color: 0x777777, speed: 0.6, up: 1.5, gravity: -0.5, size: 0.18, life: 0.8 });
+        case 'shipFire': {
+          // Enemy guns: a small flash and puff at the ship.
+          fx.glow(e.x, 0.3, e.y, 0.7, 0.12, 0xffd9a0, 5);
+          fx.smoke(e.x, 0.35, e.y, { count: 3, size: 0.2, grow: 0.9, color: 0x8a867e, alpha: 0.6, life: 1.6, rise: 0.4 });
+          break;
+        }
+        case 'emplHit':
+          fx.explosion(e.x, gy(e.x, e.y) + 0.3, e.y, 0.6);
+          fx.debris.spawn('wood', e.x, 0.6, e.y, { count: 4, speed: 2.5, up: 3.5, size: 0.12, color: 0xc89a6a });
+          break;
+        case 'emplPlaced':
+          fx.dust(e.x, gy(e.x, e.y) + 0.05, e.y, { count: 8, size: 0.4, color: 0xc0b49c, life: 1.2, speed: 1.8, alpha: 0.5 });
           break;
         case 'emplLost':
-          fx.burst(e.x, 0.5, e.y, { count: 24, color: 0x8a5a32, speed: 2.4, up: 4, size: 0.16, life: 1.1 });
+          fx.emplLost(e.x, e.y, gy(e.x, e.y));
           break;
         case 'keepWrecked':
-          fx.burst(e.x, 1, e.y, { count: 40, color: 0x8f877a, speed: 3, up: 5, size: 0.22, life: 1.4 });
+          fx.keepWrecked(e.x, e.y, gy(e.x, e.y));
           this.shake = 0.8;
           break;
         case 'pieceDropped':
-          for (const [x, y] of e.tiles) fx.burst(x + 0.5, 0.05, y + 0.5, { count: 4, color: 0xc8bfae, speed: 1.2, up: 1.2, size: 0.1, life: 0.5 });
+          fx.pieceDropped(e.tiles, gy);
           break;
         case 'landing':
-          fx.burst(e.x + 0.5, -0.1, e.y + 0.5, { count: 12, color: 0xe5d4a0, speed: 1.5, up: 2, size: 0.1, life: 0.7 });
+          fx.landing(e.x + 0.5, e.y + 0.5, gy(e.x + 0.5, e.y + 0.5));
           break;
         default:
           break;

@@ -1,0 +1,192 @@
+import * as THREE from 'three';
+import { WATER_Y } from './terrain.js';
+
+// Stylized PBR sea: layered moving waves, color that deepens with depth,
+// shoreline foam, wakes behind ships and ripples where shots land. Built on
+// MeshStandardMaterial so it gets the sky reflections, sun glints and shadows.
+
+export const MAX_SHIPS = 16;
+export const MAX_RIPPLES = 12;
+
+const WAVES = /* glsl */ `
+uniform float uTime;
+// Sum of directional sine waves; returns height and its gradient.
+vec3 waveField(vec2 p) {
+  float h = 0.0;
+  vec2 g = vec2(0.0);
+  vec4 W[4];
+  W[0] = vec4(normalize(vec2(1.0, 0.35)), 0.55, 1.1);
+  W[1] = vec4(normalize(vec2(-0.6, 1.0)), 0.9, 1.5);
+  W[2] = vec4(normalize(vec2(0.2, -1.0)), 1.7, 2.1);
+  W[3] = vec4(normalize(vec2(-1.0, -0.3)), 2.9, 2.7);
+  float A[4];
+  A[0] = 0.045; A[1] = 0.03; A[2] = 0.014; A[3] = 0.007;
+  for (int i = 0; i < 4; i++) {
+    float k = W[i].z;
+    float ph = dot(W[i].xy, p) * k + uTime * W[i].w;
+    h += A[i] * sin(ph);
+    g += A[i] * k * cos(ph) * W[i].xy;
+  }
+  return vec3(h, g);
+}
+`;
+
+const VERT_PARS = /* glsl */ `
+${WAVES}
+varying vec3 vWaterP;
+`;
+
+const VERT_NORMAL = /* glsl */ `
+vec3 wf = waveField((modelMatrix * vec4(position, 1.0)).xz);
+vec3 objectNormal = normalize(vec3(-wf.y, 1.0, -wf.z));
+#ifdef USE_TANGENT
+  vec3 objectTangent = vec3(1.0, 0.0, 0.0);
+#endif
+`;
+
+const VERT_POS = /* glsl */ `
+vec3 transformed = vec3(position.x, position.y + wf.x, position.z);
+vWaterP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+`;
+
+const FRAG_PARS = /* glsl */ `
+${WAVES}
+varying vec3 vWaterP;
+uniform sampler2D tDepth;
+uniform vec4 depthBounds;
+uniform vec3 shallowColor;
+uniform vec3 deepColor;
+uniform vec4 ships[${MAX_SHIPS}];
+uniform vec2 shipSize[${MAX_SHIPS}];
+uniform int shipCount;
+uniform vec4 ripples[${MAX_RIPPLES}];
+float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y);
+}
+float waterDepth;
+float foam;
+`;
+
+const FRAG_ALBEDO = /* glsl */ `
+{
+  vec2 duv = (vWaterP.xz - depthBounds.xy) / depthBounds.zw;
+  waterDepth = texture2D(tDepth, duv).r * 2.5 - 0.5;
+  float n = wNoise(vWaterP.xz * 2.3 + vec2(uTime * 0.3, uTime * 0.2)) * 0.6 + wNoise(vWaterP.xz * 6.0 - uTime * 0.4) * 0.4;
+  // Shoreline foam with lapping bands.
+  float shore = 1.0 - smoothstep(0.0, 0.16 + n * 0.1, waterDepth);
+  float bands = smoothstep(0.55, 0.9, sin(waterDepth * 26.0 - uTime * 2.2 + n * 3.0) * 0.5 + 0.5) * (1.0 - smoothstep(0.05, 0.38, waterDepth));
+  foam = max(shore, bands * 0.7);
+  // Ship wakes: a V behind each ship and churn along the hull.
+  for (int i = 0; i < ${MAX_SHIPS}; i++) {
+    if (i >= shipCount) break;
+    vec4 s = ships[i];
+    vec2 d = vWaterP.xz - s.xy;
+    vec2 fwd = s.zw;
+    float along = dot(d, fwd);
+    float side = abs(d.x * fwd.y - d.y * fwd.x);
+    float len = shipSize[i].x;
+    float spd = shipSize[i].y;
+    float behind = -along - len * 0.5;
+    float hull = exp(-pow(max(0.0, abs(along) - len * 0.45), 2.0) * 18.0) * exp(-max(0.0, side - shipSize[i].x * 0.18) * 9.0);
+    float vWake = behind > 0.0 ? exp(-behind * 1.1) * (1.0 - smoothstep(0.0, 0.1 + behind * 0.12, abs(side - behind * 0.3))) * 0.6 : 0.0;
+    float trail = behind > -len * 0.3 ? exp(-max(behind, 0.0) * 0.9) * (1.0 - smoothstep(0.0, 0.2 + max(behind, 0.0) * 0.1, side)) * 0.55 : 0.0;
+    foam = max(foam, (max(hull * 0.6, max(vWake, trail)) * spd) * smoothstep(0.25, 0.75, n + 0.15));
+  }
+  // Expanding rings where shots land.
+  for (int i = 0; i < ${MAX_RIPPLES}; i++) {
+    vec4 r = ripples[i];
+    float age = uTime - r.z;
+    if (age < 0.0 || age > 1.8 || r.w <= 0.0) continue;
+    float rad = age * 1.0 * (0.6 + r.w * 0.4);
+    float d = length(vWaterP.xz - r.xy);
+    float ring = exp(-(d - rad) * (d - rad) * 60.0) * (1.0 - age / 1.8);
+    float core = exp(-d * d * 6.0) * (1.0 - smoothstep(0.0, 1.2, age));
+    foam = max(foam, (ring * 0.8 + core) * r.w * (0.6 + n * 0.5));
+  }
+  foam = clamp(foam, 0.0, 1.0);
+  float depthT = smoothstep(0.0, 1.3, waterDepth);
+  vec3 col = mix(shallowColor, deepColor, depthT);
+  diffuseColor.rgb = mix(col, vec3(0.82, 0.86, 0.88), foam);
+  diffuseColor.a = mix(0.55, 0.94, smoothstep(0.0, 0.7, waterDepth));
+  diffuseColor.a = max(diffuseColor.a, foam);
+}
+`;
+
+export function buildWater(bounds, depthTex, segs) {
+  const { x0, z0, W, H } = bounds;
+  const geo = new THREE.PlaneGeometry(W + 60, H + 60, segs, Math.round((segs * (H + 60)) / (W + 60)));
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.08,
+    metalness: 0,
+    transparent: true,
+    envMapIntensity: 1.1,
+    specularIntensity: 1,
+    ior: 1.33,
+  });
+  const ships = [];
+  const shipSize = [];
+  for (let i = 0; i < MAX_SHIPS; i++) {
+    ships.push(new THREE.Vector4());
+    shipSize.push(new THREE.Vector2());
+  }
+  const ripples = [];
+  for (let i = 0; i < MAX_RIPPLES; i++) ripples.push(new THREE.Vector4(0, 0, -99, 0));
+  const uniforms = {
+    uTime: { value: 0 },
+    tDepth: { value: depthTex },
+    depthBounds: { value: new THREE.Vector4(x0, z0, W, H) },
+    shallowColor: { value: new THREE.Color(0x3fb8b0) },
+    deepColor: { value: new THREE.Color(0x0b3f6a) },
+    ships: { value: ships },
+    shipSize: { value: shipSize },
+    shipCount: { value: 0 },
+    ripples: { value: ripples },
+  };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <beginnormal_vertex>', VERT_NORMAL)
+      .replace('#include <begin_vertex>', VERT_POS);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.6, foam);');
+  };
+  mat.customProgramCacheKey = () => 'water';
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x0 + W / 2, WATER_Y, z0 + H / 2);
+  mesh.receiveShadow = true;
+  mesh.renderOrder = 1;
+  let rippleNext = 0;
+  return {
+    mesh,
+    uniforms,
+    setEra(stage) {
+      // Later eras: murkier, greyer water.
+      const t = (Math.min(Math.max(stage, 1), 6) - 1) / 5;
+      uniforms.shallowColor.value.setHex(0x3fb8b0).lerp(new THREE.Color(0x4f8f8a), t * 0.6);
+      uniforms.deepColor.value.setHex(0x0b3f6a).lerp(new THREE.Color(0x163a52), t * 0.7);
+    },
+    ripple(x, z, strength = 1) {
+      ripples[rippleNext].set(x, z, uniforms.uTime.value, strength);
+      rippleNext = (rippleNext + 1) % MAX_RIPPLES;
+    },
+    update(time, shipList) {
+      uniforms.uTime.value = time;
+      let n = 0;
+      for (const s of shipList) {
+        if (n >= MAX_SHIPS) break;
+        ships[n].set(s.x, s.z, s.fx, s.fz);
+        shipSize[n].set(s.len, s.speed);
+        n++;
+      }
+      uniforms.shipCount.value = n;
+    },
+  };
+}

@@ -4,6 +4,7 @@ import { UI, eraTitle } from './ui.js';
 import { Input } from './input.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
+import { TIERS, qualityId, setQuality } from './render/quality.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
@@ -14,6 +15,21 @@ const eraParam = Number(params.get('era') || (hashEra && hashEra[1]));
 if (eraParam >= 1) unlockStage(Math.min(STAGE_COUNT, Math.floor(eraParam)));
 
 const view = new WorldView(document.getElementById('app'));
+
+// Graphics quality picker on the title screen. Textures and render targets are
+// built once, so a change reloads the page.
+const qualityBox = document.getElementById('quality-select');
+for (const [id, tier] of Object.entries(TIERS)) {
+  const b = document.createElement('button');
+  b.textContent = tier.name;
+  b.classList.toggle('sel', id === qualityId());
+  b.addEventListener('click', () => {
+    if (id === qualityId()) return;
+    setQuality(id);
+    location.reload();
+  });
+  qualityBox.appendChild(b);
+}
 const ui = new UI();
 let paused = false;
 const input = new Input(view, {
