@@ -10,13 +10,16 @@ sit so the art can leave room for it.
 
 1. Pick an entry below and copy its **Prompt**.
 2. Paste the **Style block** from the next section after it, unchanged.
-3. Add the **Negative prompt** if your tool supports one (otherwise add
-   "no text, no letters, no logos, no watermark" to the end).
-4. Generate at the listed aspect ratio, then scale or crop to the listed
-   pixel size. Most tools take the ratio directly (for example `--ar 16:9`).
-5. Keep the same seed, or a reference image from the first good result, for
-   every entry in a group (the six era cards, the four phase emblems and so
-   on) so the group matches.
+3. If the entry is marked **Transparent: yes**, also paste the
+   **Transparency block**. Otherwise the image is a full opaque scene.
+4. Paste the **Avoid** line last. These prompts are written for Nano Banana
+   3, which has no separate negative-prompt box, so the things to leave out
+   go at the end of the prompt in plain words.
+5. Set the listed aspect ratio, then scale or crop to the listed pixel size.
+6. For every entry in a group (the six era cards, the four phase emblems and
+   so on), attach the first good result as a reference image and say "match
+   the style, lighting and framing of the reference image" so the group
+   matches.
 
 All images are generated **without any lettering**. The game draws its own
 titles in Cinzel on top, so text inside the image would clash and could not be
@@ -38,12 +41,27 @@ translated or changed.
 > Heroic but not cartoonish, no gore. Clean composition with one clear focal
 > point and generous calm negative space where noted. No text.
 
-### Negative prompt
+### Transparency block (for entries marked Transparent: yes)
 
-> text, letters, words, captions, numbers, logo, watermark, signature, UI,
+> Output as a PNG with a fully transparent background (alpha channel). The
+> subject is a clean cut-out with soft, natural anti-aliased edges and no
+> background colour, no floor, no drop shadow box and no frame. Keep a margin
+> of empty transparent space around the subject on every side. Smoke, spray,
+> glow and fire may fade softly into transparency.
+> Skip the dark vignette. Anywhere this prompt asks for a dark, calm or
+> hazy band, make that area transparent instead.
+
+Transparent images sit straight on top of the live 3D game or on the UI's
+dark glass panels, so they must look right over both dark sea and bright
+sand. Give gold metal a thin dark outline so it never vanishes on light
+ground.
+
+### Avoid line (paste last)
+
+> Avoid: text, letters, words, captions, numbers, logo, watermark, signature, UI,
 > frame, border, modern buildings, people's faces in close-up, blood, gore,
 > anime, chibi, cartoon outlines, cel shading, neon colours, oversaturated,
-> fisheye, blurry, low detail, duplicated objects, extra cannons on ships
+> fisheye, blurry, low detail, duplicated objects, extra cannons on ships.
 
 ### Palette and lighting rules
 
@@ -90,8 +108,9 @@ carries fire that scorches the land, and the **flagship** is the large boss.
 | Wide key art | 16:9 | 2560 x 1440 | Title, loading, end screens, era cards |
 | Tall key art | 9:16 | 1440 x 2560 | Phone portrait versions of the same |
 | Banner strip | 4:1 | 2400 x 600 | Behind mid-screen banners |
-| Tip card | 4:3 | 1200 x 900 | Tutorial and how-to panels |
-| Emblem / icon | 1:1 | 1024 x 1024 (shown at 64 to 256 px) | Phase emblems, toast icons, era buttons |
+| Tip card | 4:3 | 1200 x 900 | Tutorial and how-to panels (transparent diorama) |
+| Emblem / icon | 1:1 | 1024 x 1024 (shown at 64 to 256 px) | Phase emblems, toast icons, era buttons (transparent) |
+| Pop-up cut-out | 16:9 or 1:1 | 2048 x 1152 or 1536 x 1536 | Transparent figures that pop over the 3D view |
 | Social share | 1.91:1 | 1200 x 630 | Link preview image |
 
 **Safe zones.** Where an entry says "text zone", keep that area low-detail
@@ -150,10 +169,11 @@ the browser bars cover the top and bottom.
 - **Where:** replaces the SVG favicon in `index.html`; also usable as a PWA
   or home-screen icon.
 - **Size:** 1024 x 1024 (1:1), must still read at 32 px.
+- **Transparent:** yes.
 - **Prompt:** Iconic emblem of a single squat stone keep with two
   crenellated towers, surrounded by a ring of dark blue water, seen from a
-  slight high angle, lit gold from the upper left, on a plain near-black
-  background. Bold simple shapes, centred, very little detail.
+  slight high angle, lit gold from the upper left. Bold simple shapes,
+  centred, very little detail.
 
 ### 1.5 Pause screen backdrop
 
@@ -237,13 +257,13 @@ gold light on the horizon.
 - **Where:** the six buttons in `#era-select` (`UI.showTitle`), which today
   show the numeral and weapon name. An icon could sit above the numeral;
   locked eras are greyed out by CSS.
-- **Size:** 1024 x 1024 (1:1) each, shown at about 48 to 64 px. Transparent
-  or plain near-black background.
+- **Size:** 1024 x 1024 (1:1) each, shown at about 48 to 64 px.
+- **Transparent:** yes.
 - **Prompt (repeat for each weapon):** A single [catapult / counterweight
   trebuchet / bronze cannon on a carriage / squat iron mortar / spoked-wheel
   field gun / box missile launcher] in side three-quarter view, centred,
   painted as a small game icon, lit gold from the upper left, strong
-  silhouette, plain near-black background, no ground, no scenery.
+  silhouette, no ground, no scenery.
 
 ---
 
@@ -255,9 +275,10 @@ gold light on the horizon.
   "how to play" list (`ol.how`) names all four.
 - **Two formats per phase:**
   - **Emblem**, 1024 x 1024 (1:1), shown at 48 to 96 px beside the phase
-    name or above the banner title. Plain near-black background.
+    name or above the banner title. **Transparent: yes.**
   - **Banner strip**, 2400 x 600 (4:1), a faint backdrop behind the banner
-    title. Text zone: the whole centre, so put detail at the ends and keep
+    title. **Transparent: yes**, with the scene fading to transparency at
+    the top, bottom and centre so it floats over the 3D view. Text zone: the whole centre, so put detail at the ends and keep
     the middle dark.
 - Keep all four emblems the same shape: a round gilded medallion with one
   object in relief.
@@ -265,7 +286,7 @@ gold light on the horizon.
 ### 3.1 Muster (choose your home keep)
 
 - **Emblem prompt:** A round gilded bronze medallion with a stone keep in
-  raised relief and a blue pennant on top, on a plain near-black background.
+  raised relief and a blue pennant on top.
 - **Strip prompt:** A wide panoramic coastline at dawn with several small
   stone keeps scattered along the headland, one in the centre-left catching
   the first gold light, the rest in shadow. Centre band dark and misty.
@@ -273,7 +294,7 @@ gold light on the horizon.
 ### 3.2 Arm (place weapons)
 
 - **Emblem prompt:** A round gilded bronze medallion with a crossed hammer
-  and a cannon ball in raised relief, on a plain near-black background.
+  and a cannon ball in raised relief.
 - **Strip prompt:** A wide view along a wall walk with workers hauling a
   weapon into place with ropes and pulleys at the far left, and stacked
   ammunition at the far right. Centre band in shadow.
@@ -281,8 +302,7 @@ gold light on the horizon.
 ### 3.3 Siege (fire on the fleet)
 
 - **Emblem prompt:** A round gilded bronze medallion with a flaming round
-  shot in mid-flight in raised relief, embers trailing, on a plain
-  near-black background.
+  shot in mid-flight in raised relief, embers trailing.
 - **Strip prompt:** A wide stormy seascape, a burning enemy ship at the far
   right, gold projectile trails arcing from the far left, red-orange fire
   light reflecting on dark water. Centre band dark sea and smoke.
@@ -290,8 +310,7 @@ gold light on the horizon.
 ### 3.4 Mend (close the breaches)
 
 - **Emblem prompt:** A round gilded bronze medallion with a mason's trowel
-  laid across a dressed stone block in raised relief, on a plain near-black
-  background.
+  laid across a dressed stone block in raised relief.
 - **Strip prompt:** A wide view of a broken stone wall at the far left
   being rebuilt block by block, scaffold and a hoist lowering a stone at
   the far right, smoke clearing over a calm sea. Centre band in soft haze.
@@ -303,7 +322,9 @@ gold light on the horizon.
 These appear during play over the live 3D view, so they must be quick to
 read and should not cover the board for long. They suit a banner strip
 (2400 x 600, 4:1) shown behind the banner text, or an emblem icon (1:1)
-beside a toast.
+beside a toast. All of them are **Transparent: yes**: the strips fade out at
+every edge and through the centre, so only the ships and smoke at the ends
+show over the game.
 
 ### 4.1 Flagship sighted (boss arrival)
 
@@ -346,10 +367,11 @@ beside a toast.
   small gold dot; an icon could replace it. Toast kinds are `good`, `bad`
   and `muted`.
 - **Size:** 1024 x 1024 (1:1) each, shown at 20 to 28 px. Must read as a
-  silhouette at tiny size. Plain near-black or transparent background.
+  silhouette at tiny size.
+- **Transparent:** yes.
 - **Shared prompt:** A single [subject] as a small game icon, bold simple
   silhouette, painted gold metal with a soft highlight from the upper left,
-  centred, plain near-black background, no scenery.
+  centred, no scenery.
 - **Subjects:**
   - Skiff sunk: small open boat tipping under the water
   - Troop barge sunk: wide flat barge sinking
@@ -422,6 +444,8 @@ beside a toast.
   phase starts, or in a "How to play" panel on the title screen.
 - **Size:** 1200 x 900 (4:3). Shown at about 300 to 400 px wide inside a
   glass card.
+- **Transparent:** yes. Each card is a small floating diorama, a cut-out
+  chunk of land and water with rough earth edges, sitting on the glass card.
 - **Text zone:** none in the image; the caption goes below it in the card.
 - **Style note:** these explain the rules, so use a higher, clearer
   three-quarter view looking down on a small part of the map, like a
@@ -477,6 +501,63 @@ missile curving toward it on a white trail.
 
 ---
 
+## 7. Pop-up cut-outs (transparent)
+
+Large transparent figures that pop up over the live 3D view during key
+moments, alongside or instead of the banner strips in section 4. They
+animate in (scale and fade) and leave the board visible around them.
+
+- **Where:** the `#banner` element (`UI.banner` in `src/ui.js`) and the
+  stage-start banner in `startStage` (`src/main.js`). The cut-out would sit
+  just above the banner title.
+- **Transparent:** yes for every entry here.
+- **Text zone:** below the subject; keep the lower fifth of the image empty.
+
+### 7.1 Flagship arrival cut-out (one per era)
+
+- **Size:** 2048 x 1152 (16:9).
+- **Prompt:** The enemy flagship of era [I to VI, see the era table and
+  4.1's variants], bow-on three-quarter view, riding a curl of sea spray
+  and foam, red pennants, lantern and gun-port glow, menacing and heavy.
+  Only the ship and its spray; the sea fades to nothing around it.
+
+### 7.2 Era weapon hero cut-out (six, one per era)
+
+- **Size:** 1536 x 1536 (1:1).
+- **Prompt:** The player weapon of era [I to VI, see the era table] in a
+  dramatic low three-quarter view on a small broken chunk of stone wall,
+  firing, with a burst of gold flash and smoke curling upward. Only the
+  weapon, its wall chunk and the smoke.
+- **Use:** pops up with the era title at stage start and on the "Era N
+  held!" card for the newly unlocked weapon.
+
+### 7.3 Victory crest
+
+- **Size:** 1536 x 1536 (1:1).
+- **Prompt:** A gilded laurel wreath around a small stone keep with a blue
+  pennant, gold light rays fanning out behind it, a few sparks drifting.
+- **Use:** above the title on the stage-held and campaign-won cards (5.1,
+  5.2).
+
+### 7.4 Fallen crest
+
+- **Size:** 1536 x 1536 (1:1).
+- **Prompt:** A cracked stone tower crest with a torn blue banner hanging
+  from it, dark smoke rising and a few red embers.
+- **Use:** above the title on the keeps-fallen and campaign-ended cards
+  (5.3, 5.4).
+
+### 7.5 Sapper landing cut-out
+
+- **Size:** 1536 x 1536 (1:1).
+- **Prompt:** A small group of sappers with shovels, picks and a powder
+  barrel leaping from the ramp of a troop barge, splashing into shallow
+  surf, seen from the shore. Only the figures, ramp edge and splash.
+- **Use:** with the "Sappers landed!" toast (`case 'landing'` in
+  `UI.handleEvents`).
+
+---
+
 ## Checklist of spots
 
 | # | Spot | Exists in game today | Format |
@@ -484,12 +565,13 @@ missile curving toward it on a white trail.
 | 1.1 | Title screen | Yes | 16:9 + 9:16 |
 | 1.2 | Loading / splash | No (new) | 16:9 + 9:16 |
 | 1.3 | Social share | No (new) | 1.91:1 |
-| 1.4 | App icon | Yes (SVG favicon) | 1:1 |
+| 1.4 | App icon | Yes (SVG favicon) | 1:1, transparent |
 | 1.5 | Pause | Yes | 16:9 + 9:16 |
 | 2.1 to 2.6 | Era cards | Yes (stage banner, era picker, stage-won card) | 16:9 + 9:16, 4:1 crop |
-| 2.7 | Era picker icons | Yes (buttons) | 1:1 x 6 |
-| 3.1 to 3.4 | Phase emblems and strips | Yes (banner, HUD) | 1:1 + 4:1 |
-| 4.1 to 4.3 | Battle moment strips | Yes (banners) | 4:1 |
-| 4.4 | Toast icons | Yes (toasts) | 1:1 x 12 |
+| 2.7 | Era picker icons | Yes (buttons) | 1:1 x 6, transparent |
+| 3.1 to 3.4 | Phase emblems and strips | Yes (banner, HUD) | 1:1 + 4:1, transparent |
+| 4.1 to 4.3 | Battle moment strips | Yes (banners) | 4:1, transparent |
+| 4.4 | Toast icons | Yes (toasts) | 1:1 x 12, transparent |
 | 5.1 to 5.4 | End-of-stage screens | Yes | 16:9 + 9:16 |
-| 6.1 to 6.8 | Tutorial and tip cards | Partly (how-to list, hints) | 4:3 |
+| 6.1 to 6.8 | Tutorial and tip cards | Partly (how-to list, hints) | 4:3, transparent |
+| 7.1 to 7.5 | Pop-up cut-outs | Yes (banners, end cards, toasts) | 16:9 or 1:1, transparent |
