@@ -43,12 +43,15 @@ function tryGenerate(seed, cfg) {
 
   // Shore: land touching water becomes sand.
   const isWaterAt = (x, y) => x >= 0 && y >= 0 && x < w && y < h && terrain[idx(x, y)] === T.WATER;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (terrain[idx(x, y)] !== T.LAND) continue;
-      if (DIR4.some(([dx, dy]) => isWaterAt(x + dx, y + dy))) terrain[idx(x, y)] = T.SAND;
+  const markSand = () => {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (terrain[idx(x, y)] !== T.LAND) continue;
+        if (DIR4.some(([dx, dy]) => isWaterAt(x + dx, y + dy))) terrain[idx(x, y)] = T.SAND;
+      }
     }
-  }
+  };
+  markSand();
 
   // Keeps: 2x2, with a full ring of buildable land around them for the starter wall.
   const m = mc.ringMargin;
@@ -58,6 +61,8 @@ function tryGenerate(seed, cfg) {
     for (let kx = 0; kx < w; kx++) {
       const r = ringFor(kx, ky);
       if (r.x0 < 1 || r.y0 < 1 || r.x1 > w - 2 || r.y1 > h - 2) continue;
+      // Leave open sea in front, even after the headland below pushes out.
+      if (r.y0 - (mc.shoreClearance ?? 0) - 2 < (mc.openSeaRows ?? 3)) continue;
       let ok = true;
       for (let y = r.y0; y <= r.y1 && ok; y++)
         for (let x = r.x0; x <= r.x1 && ok; x++) if (terrain[idx(x, y)] !== T.LAND) ok = false;
@@ -74,6 +79,28 @@ function tryGenerate(seed, cfg) {
   if (keeps.length < mc.keepMin) return null;
   keeps.sort((a, b) => a.y - b.y || a.x - b.x);
 
+  // Building room: push the coast back around each keep (a rounded headland)
+  // so there are at least `shoreClearance` land tiles outside every starter
+  // wall. Then redo lakes and sand, since the coastline has moved.
+  const clear = mc.shoreClearance ?? 0;
+  if (clear > 0) {
+    const reach = clear + 2.2; // rounds the headland's outer edge
+    for (const k of keeps) {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const dx = Math.max(k.ring.x0 - x, x - k.ring.x1, 0);
+          const dy = Math.max(k.ring.y0 - y, y - k.ring.y1, 0);
+          // +1 so the sand strip lands beyond the margin.
+          if (Math.max(dx, dy) <= clear + 1 || dx * dx + dy * dy <= reach * reach) terrain[idx(x, y)] = T.LAND;
+        }
+      }
+    }
+    for (let i = 0; i < w * h; i++) if (terrain[i] === T.SAND) terrain[i] = T.LAND;
+    const sea = flood(w, h, (x, y) => y === 0, (i) => terrain[i] === T.WATER);
+    for (let i = 0; i < w * h; i++) if (terrain[i] === T.WATER && !sea[i]) terrain[i] = T.LAND;
+    markSand();
+  }
+
   const inRing = (x, y, pad = 0) =>
     keeps.some((k) => x >= k.ring.x0 - pad && x <= k.ring.x1 + pad && y >= k.ring.y0 - pad && y <= k.ring.y1 + pad);
 
@@ -83,7 +110,7 @@ function tryGenerate(seed, cfg) {
     let y = rng.int(1, h - 2);
     const size = rng.int(1, 4);
     for (let s = 0; s < size; s++) {
-      if (x >= 0 && y >= 0 && x < w && y < h && terrain[idx(x, y)] === T.LAND && !inRing(x, y, 1)) {
+      if (x >= 0 && y >= 0 && x < w && y < h && terrain[idx(x, y)] === T.LAND && !inRing(x, y, Math.max(1, mc.shoreClearance ?? 0))) {
         terrain[idx(x, y)] = T.ROCK;
       }
       const [dx, dy] = rng.pick(DIR4);
