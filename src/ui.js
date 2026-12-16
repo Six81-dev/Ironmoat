@@ -223,8 +223,8 @@ export class UI {
           this.toast('Home keep chosen. Walls raised.');
           break;
         case 'sink':
-          this.toast(`${SHIP_NAMES[e.type] || 'Ship'} sunk  +${fmt(e.points)}`, 'good');
-          if (e.type === 'flagship') this.banner('Flagship sunk!', 'The enemy fleet is leaderless', 2.2);
+          this.toast(`${SHIP_NAMES[e.ship] || 'Ship'} sunk  +${fmt(e.points)}`, 'good');
+          if (e.ship === 'flagship') this.banner('Flagship sunk!', 'The enemy fleet is leaderless', 2.2);
           break;
         case 'flagship':
           this.banner('Flagship sighted', 'It takes 12 hits and fires in volleys', 2.4);

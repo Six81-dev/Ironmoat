@@ -232,3 +232,22 @@ body.touch #pause-screen { cursor: pointer; }
   body.touch .controls-hint { display: none !important; }
   body.touch #toasts { bottom: calc(80px + var(--safe-b)); }
 }
+
+/* ---- sound ------------------------------------------------------------ */
+/* Speaker button: bottom-right with a mouse; beside the pause button on
+   touch screens. Always above the HUD and the cards. */
+.sound-btn {
+  position: fixed; z-index: 30; margin: 0; padding: 0; width: 42px; height: 42px; border-radius: 50%;
+  right: calc(12px + var(--safe-r)); bottom: calc(12px + var(--safe-b));
+  color: var(--ink); border: 1px solid var(--edge); background: var(--glass); box-shadow: var(--shadow);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); touch-action: manipulation;
+}
+.sound-btn svg { width: 56%; height: 56%; display: block; margin: auto; }
+.sound-btn.muted { color: var(--ink-dim); }
+body.touch .sound-btn { width: 46px; height: 46px; right: auto; left: calc(80px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); }
+body.touch #title-screen:not(.hidden) ~ .sound-btn, body.touch #over-screen:not(.hidden) ~ .sound-btn { left: auto; right: calc(12px + var(--safe-r)); }
+.sound-panel { display: grid; gap: 6px; max-width: 320px; margin: 0 auto; }
+.sound-row { display: grid; grid-template-columns: 76px 1fr; align-items: center; gap: 10px; text-align: left; }
+.sound-row input[type='range'] { width: 100%; accent-color: var(--gold); height: 22px; }
+.sound-panel .sound-mute { margin: 4px auto 0; font-size: 12px; padding: 5px 16px; border-radius: 999px; letter-spacing: 0.08em; }
+#pause-screen .sound-panel { margin-top: 10px; }

@@ -10,6 +10,10 @@ import { CONFIG } from './config.js';
 import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
 import { TIERS, qualityId, setQuality } from './render/quality.js';
 import { isTouchDevice } from './touch.js';
+import { Vector3 } from 'three';
+import { AudioEngine } from './audio/engine.js';
+import { SoundDirector } from './audio/director.js';
+import { mountSoundControls } from './audio/controls.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
@@ -36,6 +40,29 @@ for (const [id, tier] of Object.entries(TIERS)) {
   qualityBox.appendChild(b);
 }
 const ui = new UI();
+
+// Sound: everything is synthesized (src/audio). The context starts on the
+// first tap or key press, as mobile browsers require.
+const audio = new AudioEngine();
+audio.attach();
+const panPoint = new Vector3();
+const sound = new SoundDirector(audio, (x, y) => {
+  // Stereo position from where the spot sits on screen; quieter off screen.
+  panPoint.set(x, 0, y).project(view.camera);
+  const off = Math.max(0, Math.abs(panPoint.x) - 1, Math.abs(panPoint.y) - 1);
+  return { pan: Math.max(-1, Math.min(1, panPoint.x * 0.8)), vol: Math.max(0.35, 1 - off * 0.6) };
+});
+mountSoundControls(audio, {
+  button: document.getElementById('sound-btn'),
+  panels: [document.getElementById('sound-title'), document.getElementById('sound-pause')],
+});
+// Menu and card buttons click.
+document.addEventListener('click', (e) => {
+  if (e.target instanceof Element && e.target.closest('button')) sound.sfx.uiClick();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key.toLowerCase() === 'm' && !e.repeat) audio.toggleMute();
+});
 let paused = false;
 const togglePause = () => {
   if (game.phase === PHASE.OVER) return;
@@ -100,7 +127,8 @@ function startStage({ stage, score, retry = false, seed }) {
   view.setGame(game);
   input.setGame(game);
   ui.setStage(game);
-  if (params.has('debug')) window.ironmoat = { game, view, campaign, input };
+  sound.setGame(game);
+  if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound };
   input.enabled = true;
   const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · choose your home keep`;
   ui.banner(eraTitle(game.era), sub, 3);
@@ -115,6 +143,7 @@ function newCampaign(stage) {
 function toTitle() {
   input.enabled = false;
   ui.showTitle(loadUnlocked(), newCampaign);
+  sound.title(eraFor(loadUnlocked()).id);
 }
 
 function stageOver() {
@@ -173,9 +202,11 @@ function frame(now) {
   const events = game.drainEvents();
   view.handleEvents(events);
   ui.handleEvents(events, game);
+  sound.handleEvents(events, game);
   input.refresh();
   view.update(paused ? 0 : dt, input.state);
   ui.update(game, dt);
+  sound.update(game, { playing: input.enabled && !paused });
   if (game.phase === PHASE.OVER && !overShown) {
     overShown = true;
     setTimeout(stageOver, 1500);

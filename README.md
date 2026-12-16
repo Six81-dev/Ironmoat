@@ -125,6 +125,29 @@ can wreck a keep they reach. Shoot them, or wall them in.
 
 High scores are kept in the browser's local storage.
 
+## Sound
+
+Every sound is synthesized live with the Web Audio API; the game ships no audio
+files.
+
+- **Ambience.** Surf that rolls in wave by wave, gusting wind, gulls, and a low
+  murmur of defenders during a siege.
+- **Weapons by era.** Catapults and trebuchets creak and thwack, cannons boom,
+  mortars thump, field guns crack, and missiles roar off the rail. Impacts,
+  splashes, explosions, splintering or ringing hulls and sinking ships follow
+  the era, and enemy shells whistle in before they land.
+- **Building and cues.** Stone thuds, rotate clicks, a chime for newly enclosed
+  land, horn calls before each phase, countdown ticks, and wave, flagship, win
+  and lose stings.
+- **Music.** A generated score that follows the phase (calm in Muster and Arm,
+  driving in Siege, tense in Mend) and the era, from drone and plucked strings
+  through brass, fife and snare to synths.
+
+Sounds are panned to where they happen on screen. The speaker button (or M)
+mutes; the title and pause cards have Master, Effects, Music and Ambience
+sliders, remembered between visits. Audio starts on the first tap or key press,
+as mobile browsers require, and pauses while the tab is hidden.
+
 ### Controls
 
 | Input | Action |
@@ -136,6 +159,7 @@ High scores are kept in the browser's local storage.
 | Enter | End Arm early |
 | Middle drag / wheel | Orbit / zoom the camera |
 | P or Esc | Pause |
+| M | Mute or unmute sound |
 
 ## Code map
 
@@ -160,4 +184,5 @@ High scores are kept in the browser's local storage.
 | `src/render/fleet.js` | Era-styled enemy ships |
 | `src/render/world.js` | Three.js scene that mirrors the game state |
 | `src/render/effects.js` | Effects director: explosions, splashes, debris, trails |
+| `src/audio/` | Sound: engine and mixer, synthesized effects, ambience, adaptive music, director that maps game events to sounds, volume controls |
 | `src/ui.js`, `src/input.js`, `src/main.js` | HUD, mouse and keyboard, main loop |
