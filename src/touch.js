@@ -16,3 +16,17 @@ export function liftedY(y, height, lift) {
   const fromBottom = Math.max(0, height - y);
   return y - Math.min(lift, fromBottom);
 }
+
+// True when the screen's shape changed enough to re-frame the camera: a first
+// fit, a turn between portrait and landscape, or an aspect change over 20%.
+// A phone toolbar sliding in or out changes the aspect much less than that.
+export function shapeChanged(prevAspect, aspect) {
+  if (!(prevAspect > 0)) return true;
+  if (prevAspect >= 1 !== aspect >= 1) return true;
+  return Math.abs(aspect / prevAspect - 1) > 0.2;
+}
+
+// Midpoint and spread of two touch points ({ x, y }), for pan and pinch.
+export function twoFinger(a, b) {
+  return { mid: [(a.x + b.x) / 2, (a.y + b.y) / 2], dist: Math.hypot(a.x - b.x, a.y - b.y) };
+}

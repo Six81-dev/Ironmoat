@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { shapeChanged } from '../touch.js';
 import { T, S } from '../grid.js';
 import { PHASE } from '../game.js';
 import {
@@ -83,11 +84,11 @@ export class WorldView {
     this.controls.maxPolarAngle = Math.PI * 0.42;
     this.controls.minDistance = 14;
     this.controls.maxDistance = 70;
-    // Touch: one finger belongs to the game (aim, drag stone), two fingers
-    // pinch-zoom and pan. The mouse has no pan button, so it can't pan.
-    this.controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_PAN };
-    this.controls.enablePan = true;
-    this.controls.screenSpacePanning = false;
+    // Touch: one finger belongs to the game (aim, drag stone); two-finger pan
+    // and pinch are handled by Input through touchGesture(), so every phone
+    // browser behaves the same. The mouse has no pan button, so it can't pan.
+    this.controls.touches = { ONE: null, TWO: null };
+    this.controls.enablePan = false;
 
     this.env = new Environment(r, this.scene, q.shadows, q.softShadows);
     this.sun = this.env.sun;
@@ -106,10 +107,15 @@ export class WorldView {
     this.scorchTex = scorchTexture();
     this.heightAt = () => 0;
 
+    this.fitAspect = 0;
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
 
+  // Phone browsers send resize events while their toolbars slide in and out,
+  // often in the middle of a gesture. Only a real change of screen shape (such
+  // as turning the phone) re-frames the map; otherwise the player's pan and
+  // zoom are kept.
   resize() {
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
@@ -117,7 +123,7 @@ export class WorldView {
     if (this.post) this.post.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.fitCamera();
+    if (shapeChanged(this.fitAspect, this.camera.aspect)) this.fitCamera();
   }
 
   // Frames the map for the screen shape. Wide screens get the classic view;
@@ -139,6 +145,34 @@ export class WorldView {
     this.controls.target.set(cx, 0, tz);
     this.camera.position.set(cx, dist * Math.cos(tilt), tz + dist * Math.sin(tilt));
     this.controls.update();
+    this.fitAspect = aspect;
+  }
+
+  // A two-finger step: the ground under the fingers' old midpoint `a` follows
+  // them to the new midpoint `b`, and the view zooms by `scale` (above 1 is a
+  // pinch out, so closer). Points are client [x, y].
+  touchGesture(a, b, scale) {
+    const c = this.controls;
+    const cam = this.camera;
+    const anchor = this.groundPoint(a[0], a[1]);
+    if (scale !== 1) {
+      const off = this.tmpV.copy(cam.position).sub(c.target);
+      const len = THREE.MathUtils.clamp(off.length() / scale, c.minDistance, c.maxDistance);
+      off.setLength(len);
+      cam.position.copy(c.target).add(off);
+    }
+    cam.updateMatrixWorld();
+    const now = this.groundPoint(b[0], b[1]);
+    if (anchor && now) {
+      const dx = anchor.x - now.x;
+      const dz = anchor.y - now.y;
+      c.target.x += dx;
+      c.target.z += dz;
+      cam.position.x += dx;
+      cam.position.z += dz;
+    }
+    this.clampView();
+    cam.updateMatrixWorld();
   }
 
   // Two-finger pans stay over the map, and fog keeps its distance from the
