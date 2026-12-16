@@ -168,6 +168,7 @@ function stageOver() {
         title: `Era ${g.era.numeral} held!`,
         sub: `${fresh ? '<span class="unlock">Unlocked:</span> ' : 'Next: '}Era ${next.numeral}, ${next.age}. Your arsenal becomes ${next.plural.toLowerCase()}, and the fleet modernizes with you.`,
         art: 'held',
+        crest: 'victory',
         unlock: g.stage + 1,
         primary: [`On to Era ${next.numeral}`, () => startStage({ stage: g.stage + 1, score: g.score, seed: randomSeed() })],
       });
@@ -176,6 +177,7 @@ function stageOver() {
         title: 'The coast holds through every era!',
         sub: 'From catapults to guided missiles, the keeps never fell. Campaign won.',
         art: 'won',
+        crest: 'victory',
         primary: ['Play again', toTitle],
         record: 'won',
       });

@@ -195,6 +195,8 @@ export class UI {
   setStage(game) {
     this.el.eraLabel.textContent = eraTitle(game.era);
     this.el.stage.textContent = `${game.stage} / ${STAGE_COUNT}`;
+    this.landingShown = false;
+    preload('sapper-landing.webp');
     preload(`flagship/${game.stage}.webp`, 'strip/flagship-sunk.webp', 'strip/fleet-broken.webp');
     for (const p of Object.keys(PHASE_ART)) preload(`strip/${p}.webp`);
   }
@@ -249,6 +251,7 @@ export class UI {
   banner(title, sub = '', secs = 2, art = null) {
     const a = this.el.bannerArt;
     a.classList.toggle('hidden', !art);
+    this.el.banner.classList.toggle('with-cutout', !!(art && art.cutout));
     if (art) {
       const path = art.strip ? `strip/${art.strip}` : art.cutout;
       const url = artUrl(`${path}.webp`);
@@ -318,6 +321,11 @@ export class UI {
           break;
         case 'landing':
           this.toast(`Sappers landed! (${e.count})`, 'bad', TOAST_ICONS.landing);
+          // The first landing of a stage gets a banner with the painted cut-out.
+          if (!this.landingShown) {
+            this.landingShown = true;
+            this.banner('Sappers landed!', 'Wall them in or shell them', 2.2, { cutout: 'sapper-landing' });
+          }
           this.tip('sappers');
           break;
         case 'keepWrecked':
@@ -422,8 +430,8 @@ export class UI {
     else if (phase === PHASE.ARM || phase === PHASE.MUSTER) this.tip(phase);
   }
 
-  // `opts.art`: backdrop key; `opts.crest`: 'fallen' for a crest over the
-  // title; `opts.unlock`: stage number whose weapon icon to show.
+  // `opts.art`: backdrop key; `opts.crest`: 'victory' or 'fallen' for a crest
+  // over the title; `opts.unlock`: stage number whose weapon to show.
   showOver(game, opts) {
     this.hideTip(true);
     setBackdrop(this.el.over, opts.art || null);
@@ -432,7 +440,7 @@ export class UI {
     if (opts.crest) crest.src = artUrl(`crest-${opts.crest}.webp`);
     const unlock = $('over-unlock');
     unlock.classList.toggle('hidden', !opts.unlock);
-    if (opts.unlock) unlock.src = artUrl(`era-icon/${opts.unlock}.webp`);
+    if (opts.unlock) unlock.src = artUrl(`weapon/${opts.unlock}.webp`);
     let list = loadHighScores();
     let rank = -1;
     if (opts.record) {

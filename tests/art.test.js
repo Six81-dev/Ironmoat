@@ -19,6 +19,7 @@ describe('artwork files', () => {
     CONFIG.eras.forEach((_, i) => {
       has(`era-icon/${i + 1}.webp`);
       has(`flagship/${i + 1}.webp`);
+      has(`weapon/${i + 1}.webp`);
     });
   });
 
@@ -30,6 +31,6 @@ describe('artwork files', () => {
     for (const s of ['flagship-sunk', 'fleet-broken']) has(`strip/${s}.webp`);
     for (const t of Object.values(TOAST_ICONS)) has(`toast/${t}.webp`);
     for (const t of Object.keys(TIPS)) has(`tip/${t}.webp`);
-    for (const f of ['crest-fallen.webp', 'share.jpg', 'icon-48.png', 'icon-180.png']) has(f);
+    for (const f of ['crest-fallen.webp', 'crest-victory.webp', 'sapper-landing.webp', 'share.jpg', 'icon-48.png', 'icon-180.png']) has(f);
   });
 });
