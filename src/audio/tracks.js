@@ -5,7 +5,8 @@
 // `bars` is the number of bars between start and end, used to change tracks
 // on a bar line.
 //
-// The guided-missile era has no recordings; it keeps the generated score.
+// The guided-missile era has no recordings of its own; it reuses the
+// field-artillery set, the closest in sound.
 
 export const LOOPS = {
   'artillery-arm': { start: 0.1, end: 51.53959, bars: 24 },
@@ -39,8 +40,17 @@ const PHASE = { title: 'title', calm: 'muster', build: 'arm', siege: 'siege', me
 // After this phase, the one most likely to come next (prefetched early).
 const NEXT = { title: 'muster', muster: 'arm', arm: 'siege', siege: 'mend', mend: 'arm' };
 
+const ERAS = ['catapult', 'trebuchet', 'cannon', 'mortar', 'artillery', 'missile'];
+const ALIAS = { missile: 'artillery' };
+
+// The era whose recordings an era plays.
+export function musicEra(era) {
+  return ALIAS[era] || era;
+}
+
 // The loop for a mood in an era, or null when there is no recording.
 export function trackFor(mood, era) {
+  era = musicEra(era);
   const phase = PHASE[mood];
   if (!phase) return null;
   const name = phase === 'title' ? 'title' : `${era}-${phase}`;
@@ -49,6 +59,7 @@ export function trackFor(mood, era) {
 
 // The loop most likely to play after `name`.
 export function nextTrack(name, era) {
+  era = musicEra(era);
   if (!name) return null;
   const phase = name === 'title' ? 'title' : name.slice(name.lastIndexOf('-') + 1);
   const n = `${era}-${NEXT[phase]}`;
@@ -56,14 +67,18 @@ export function nextTrack(name, era) {
 }
 
 // Every file an era can use, in the order they are wanted: the current
-// track first, then the rest of the era's loops, then the stings.
+// track first, then the rest of the era's loops, then the stings, then the
+// next era's opening loop so a stage win moves straight into music.
 export function eraFiles(era, first) {
+  era = musicEra(era);
   const out = [];
   const add = (n) => n && !out.includes(n) && out.push(n);
   add(first);
   add(nextTrack(first, era));
   for (const p of ['muster', 'arm', 'siege', 'mend']) if (LOOPS[`${era}-${p}`]) add(`${era}-${p}`);
   for (const s of STINGS) add(s);
+  const after = ERAS[ERAS.indexOf(era) + 1];
+  if (after) add(trackFor('calm', after));
   return out;
 }
 
