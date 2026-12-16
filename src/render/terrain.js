@@ -1,0 +1,331 @@
+import * as THREE from 'three';
+import { T } from '../grid.js';
+import { makeNoise2D, fbm } from '../noise.js';
+import { makeRng } from '../rng.js';
+import { textureSet } from './materials.js';
+import { quality } from './quality.js';
+
+// The ground is one continuous height field: flat buildable land, sloping
+// beaches, rocky outcrops and a seabed that deepens away from shore. It runs
+// past the edges of the play area so the coast reaches the horizon.
+
+export const WATER_Y = -0.3;
+export const MARGIN = 26;
+const RES = 2; // vertices per tile
+
+// Height of the field at tile-space point (x, z), where tile (i, j) spans
+// [i, i + 1] x [j, j + 1]. Pure so it can be tested and used by game views.
+export function makeHeightField(map, w, h, seed = 1) {
+  const terrainAt = (x, y) => {
+    const cx = Math.min(w - 1, Math.max(0, x));
+    const cy = Math.min(h - 1, Math.max(0, y));
+    return map.terrain[cy * w + cx];
+  };
+
+  // Distance from each water tile to the nearest dry tile, for seabed depth.
+  // Computed over the padded grid so the margin works too.
+  const pw = w + MARGIN * 2;
+  const ph = h + MARGIN * 2;
+  const dist = new Float32Array(pw * ph).fill(1e9);
+  const queue = [];
+  for (let y = 0; y < ph; y++) {
+    for (let x = 0; x < pw; x++) {
+      if (terrainAt(x - MARGIN, y - MARGIN) !== T.WATER) {
+        dist[y * pw + x] = 0;
+        queue.push(y * pw + x);
+      }
+    }
+  }
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q];
+    const x = i % pw;
+    const y = (i - x) / pw;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= pw || ny >= ph) continue;
+      const j = ny * pw + nx;
+      if (dist[j] > dist[i] + 1) {
+        dist[j] = dist[i] + 1;
+        queue.push(j);
+      }
+    }
+  }
+
+  const noise = makeNoise2D(makeRng(seed ^ 0x51ed));
+  const target = (tx, ty) => {
+    const t = terrainAt(tx, ty);
+    if (t === T.LAND) return 0;
+    if (t === T.ROCK) return 0.08;
+    if (t === T.SAND) return -0.14;
+    const d = dist[(Math.min(ph - 1, Math.max(0, ty + MARGIN))) * pw + Math.min(pw - 1, Math.max(0, tx + MARGIN))];
+    return -0.5 - Math.min(d - 1, 7) * 0.16;
+  };
+
+  const R = 1.25;
+  // Returns { height, wGrass, wSand, wRock, wSea } at (x, z).
+  const sample = (x, z, out = {}) => {
+    const ix = Math.floor(x);
+    const iz = Math.floor(z);
+    let sum = 0;
+    let wsum = 0;
+    let land = 0;
+    let sandW = 0;
+    let rock = 0;
+    let sea = 0;
+    for (let ty = iz - 2; ty <= iz + 2; ty++) {
+      for (let tx = ix - 2; tx <= ix + 2; tx++) {
+        const dx = tx + 0.5 - x;
+        const dz = ty + 0.5 - z;
+        const d = Math.sqrt(dx * dx + dz * dz);
+        if (d >= R) continue;
+        const k = (1 - d / R) ** 2;
+        sum += target(tx, ty) * k;
+        wsum += k;
+        const t = terrainAt(tx, ty);
+        if (t === T.LAND) land += k;
+        else if (t === T.SAND) sandW += k;
+        else if (t === T.ROCK) rock += k;
+        else sea += k;
+      }
+    }
+    let hgt = sum / wsum;
+    const own = terrainAt(ix, iz);
+    const n1 = fbm(noise, x * 0.18, z * 0.18, 3);
+    const n2 = noise(x * 1.3 + 40, z * 1.3 + 40);
+    if (own === T.LAND) {
+      // Keep buildable land close to flat so walls and keeps sit well.
+      hgt = Math.max(hgt, -0.07) + n1 * 0.025;
+    } else if (own === T.ROCK) {
+      hgt += 0.06 + Math.abs(n2) * 0.16;
+    } else if (own === T.SAND) {
+      hgt += n1 * 0.03;
+    } else {
+      hgt += n1 * 0.12 + n2 * 0.03;
+    }
+    out.height = hgt;
+    out.wGrass = land / wsum;
+    out.wSand = sandW / wsum;
+    out.wRock = rock / wsum;
+    out.wSea = sea / wsum;
+    out.noise = n1;
+    return out;
+  };
+
+  return { sample, heightAt: (x, z) => sample(x, z).height, terrainAt };
+}
+
+const TERRAIN_VERT_PARS = /* glsl */ `
+attribute vec4 splat;
+varying vec4 vSplat;
+varying vec3 vWorldP;
+`;
+const TERRAIN_VERT = /* glsl */ `
+vSplat = splat;
+vWorldP = (modelMatrix * vec4(transformed, 1.0)).xyz;
+`;
+
+const TERRAIN_FRAG_PARS = /* glsl */ `
+varying vec4 vSplat;
+varying vec3 vWorldP;
+uniform sampler2D tGrass;
+uniform sampler2D tSand;
+uniform sampler2D tRock;
+uniform sampler2D tDirt;
+uniform sampler2D nGrass;
+uniform sampler2D nSand;
+uniform sampler2D tTiles;
+uniform vec2 gridSize;
+uniform vec3 claimColor;
+uniform float waterY;
+uniform float gridAlpha;
+vec4 tw;
+float tiles(vec2 t) {
+  return texture2D(tTiles, (t + 0.5) / gridSize).r;
+}
+`;
+
+const TERRAIN_ALBEDO = /* glsl */ `
+vec2 wuv = vWorldP.xz;
+vec3 cGrass = texture2D(tGrass, wuv * 0.33).rgb;
+cGrass = mix(cGrass, texture2D(tGrass, wuv * 0.071 + 0.3).rgb, 0.35);
+vec3 cSand = texture2D(tSand, wuv * 0.28).rgb;
+vec3 cRock = texture2D(tRock, wuv * 0.4).rgb;
+vec3 cDirt = texture2D(tDirt, wuv * 0.35).rgb;
+tw = clamp(vSplat, 0.0, 1.0) + vec4(1e-3, 0.0, 0.0, 0.0);
+// Sharpen the blend using texture detail so transitions look natural.
+float hn = texture2D(tDirt, wuv * 0.13).r;
+tw.x *= 0.6 + hn;
+tw.y *= 1.4 - hn;
+tw.z = clamp(tw.z * 1.6, 0.0, 1.0);
+tw.w = tw.w * smoothstep(0.35, 0.75, hn + 0.2 * tw.x);
+tw = max(tw, 0.0);
+tw /= max(1e-3, tw.x + tw.y + tw.z + tw.w);
+vec3 ground = cGrass * tw.x + cSand * tw.y + cRock * tw.z + cDirt * tw.w;
+// Wet sand at and below the waterline.
+float wet = 1.0 - smoothstep(waterY - 0.05, waterY + 0.08, vWorldP.y);
+ground *= mix(1.0, 0.62, wet * (tw.y + tw.w));
+// Deeper seabed fades toward blue-green.
+float deep = smoothstep(waterY - 0.1, waterY - 1.2, vWorldP.y);
+ground = mix(ground, ground * vec3(0.45, 0.62, 0.62), deep);
+
+// Claimed land tint, a bright border where the claim ends, and a faint grid
+// on buildable land, all from the per-tile data texture.
+vec2 tp = vWorldP.xz;
+vec2 ti = floor(tp);
+vec2 tf = tp - ti;
+float inside = step(0.0, ti.x) * step(0.0, ti.y) * step(ti.x, gridSize.x - 1.0) * step(ti.y, gridSize.y - 1.0);
+vec4 tile = texture2D(tTiles, (ti + 0.5) / gridSize) * inside;
+float claimed = step(0.5, tile.r);
+float buildable = step(0.5, tile.g);
+float edge = 0.0;
+if (claimed > 0.5) {
+  float l = 1.0 - step(0.5, tiles(ti + vec2(-1.0, 0.0)));
+  float r = 1.0 - step(0.5, tiles(ti + vec2(1.0, 0.0)));
+  float d = 1.0 - step(0.5, tiles(ti + vec2(0.0, -1.0)));
+  float u = 1.0 - step(0.5, tiles(ti + vec2(0.0, 1.0)));
+  float e = min(min(mix(1.0, tf.x, l), mix(1.0, 1.0 - tf.x, r)), min(mix(1.0, tf.y, d), mix(1.0, 1.0 - tf.y, u)));
+  edge = 1.0 - smoothstep(0.04, 0.12, e);
+}
+ground = mix(ground, ground * vec3(0.5, 0.72, 1.7), claimed * 0.85);
+ground = mix(ground, claimColor * 1.3 + 0.1, edge * 0.75);
+vec2 gd = min(tf, 1.0 - tf);
+vec2 fw = fwidth(tp) * 1.2;
+float gl = 1.0 - min(smoothstep(0.0, fw.x + 0.01, gd.x), smoothstep(0.0, fw.y + 0.01, gd.y));
+ground *= 1.0 - gl * buildable * gridAlpha;
+diffuseColor.rgb *= max(ground, 0.0);
+`;
+
+const TERRAIN_NORMAL = /* glsl */ `
+{
+  vec3 nG = texture2D(nGrass, wuv * 0.33).xyz * 2.0 - 1.0;
+  vec3 nS = texture2D(nSand, wuv * 0.28).xyz * 2.0 - 1.0;
+  vec3 tn = normalize(mix(nG, nS, tw.y + tw.w * 0.5));
+  tn.xy *= 0.45;
+  vec3 N = normalize(vWorldNormalT);
+  // Top-down projection: texture x -> world x, texture y -> world z.
+  vec3 wn = normalize(vec3(tn.x + N.x, abs(tn.z) * N.y, tn.y + N.z));
+  normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
+}
+`;
+
+// Builds the ground mesh and the per-tile data texture for a game.
+export function buildTerrain(game, field) {
+  const { w, h } = game;
+  const W = w + MARGIN * 2;
+  const H = h + MARGIN * 2;
+  const geo = new THREE.PlaneGeometry(W, H, W * RES, H * RES);
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(w / 2, 0, h / 2);
+  const pos = geo.attributes.position;
+  const splat = new Float32Array(pos.count * 4);
+  const s = {};
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    field.sample(x, z, s);
+    pos.setY(i, s.height);
+    const slope = 0;
+    const dirtPatch = Math.max(0, s.noise - 0.15) * 2.2 * s.wGrass;
+    splat[i * 4] = Math.max(0, s.wGrass - dirtPatch) * (1 - slope);
+    splat[i * 4 + 1] = s.wSand + s.wSea;
+    splat[i * 4 + 2] = s.wRock;
+    splat[i * 4 + 3] = dirtPatch + s.wRock * 0.6 + s.wSea * 0.3;
+  }
+  geo.setAttribute('splat', new THREE.BufferAttribute(splat, 4));
+  geo.computeVertexNormals();
+
+  const tileData = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) tileData[i * 4 + 1] = game.map.terrain[i] === T.LAND ? 255 : 0;
+  const tTiles = new THREE.DataTexture(tileData, w, h, THREE.RGBAFormat);
+  tTiles.magFilter = tTiles.minFilter = THREE.NearestFilter;
+  tTiles.needsUpdate = true;
+
+  const grass = textureSet('grass', 1);
+  const sand = textureSet('sand', 1);
+  const rock = textureSet('roughStone', 2);
+  const dirt = textureSet('dirt', 1);
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+  const uniforms = {
+    tGrass: { value: grass.map },
+    tSand: { value: sand.map },
+    tRock: { value: rock.map },
+    tDirt: { value: dirt.map },
+    nGrass: { value: grass.normalMap },
+    nSand: { value: sand.normalMap },
+    tTiles: { value: tTiles },
+    gridSize: { value: new THREE.Vector2(w, h) },
+    claimColor: { value: new THREE.Color(0x3d6fe0) },
+    waterY: { value: WATER_Y },
+    gridAlpha: { value: 0.16 },
+  };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\n' + TERRAIN_VERT_PARS + 'varying vec3 vWorldNormalT;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + TERRAIN_VERT + 'vWorldNormalT = normal;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + TERRAIN_FRAG_PARS + 'varying vec3 vWorldNormalT;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n' + TERRAIN_ALBEDO)
+      .replace('#include <normal_fragment_maps>', TERRAIN_NORMAL)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.55, wet * (tw.y + tw.w));');
+  };
+  mat.customProgramCacheKey = () => 'terrain';
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+
+  // Depth below the waterline, for the water shader (foam, color, opacity).
+  const DW = W * 2;
+  const DH = H * 2;
+  const depth = new Uint8Array(DW * DH * 4);
+  for (let y = 0; y < DH; y++) {
+    for (let x = 0; x < DW; x++) {
+      const wx = -MARGIN + (x + 0.5) / 2;
+      const wz = -MARGIN + (y + 0.5) / 2;
+      const d = WATER_Y - field.heightAt(wx, wz);
+      const i = (y * DW + x) * 4;
+      depth[i] = Math.round(Math.min(1, Math.max(0, (d + 0.5) / 2.5)) * 255);
+      depth[i + 3] = 255;
+    }
+  }
+  const depthTex = new THREE.DataTexture(depth, DW, DH, THREE.RGBAFormat);
+  depthTex.magFilter = depthTex.minFilter = THREE.LinearFilter;
+  depthTex.needsUpdate = true;
+
+  // Fast bilinear lookup on the mesh vertices, for effects and placement.
+  const cols = W * RES + 1;
+  const rows = H * RES + 1;
+  const hv = new Float32Array(cols * rows);
+  for (let i = 0; i < pos.count; i++) hv[i] = pos.getY(i);
+  const heightAt = (x, z) => {
+    const gx = Math.min(cols - 1.001, Math.max(0, (x + MARGIN) * RES));
+    const gz = Math.min(rows - 1.001, Math.max(0, (z + MARGIN) * RES));
+    const ix = Math.floor(gx);
+    const iz = Math.floor(gz);
+    const fx = gx - ix;
+    const fz = gz - iz;
+    const a = hv[iz * cols + ix];
+    const b = hv[iz * cols + ix + 1];
+    const c = hv[(iz + 1) * cols + ix];
+    const d = hv[(iz + 1) * cols + ix + 1];
+    return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+  };
+
+  return {
+    mesh,
+    heightAt,
+    tileData,
+    tTiles,
+    uniforms,
+    depthTex,
+    bounds: { x0: -MARGIN, z0: -MARGIN, W, H },
+    setClaimed(claimed) {
+      for (let i = 0; i < w * h; i++) tileData[i * 4] = claimed[i] ? 255 : 0;
+      tTiles.needsUpdate = true;
+    },
+  };
+}
+
+export const TERRAIN_RES = RES;
+export { quality };

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { MATS, part, boxPart, mat, hullGeometry, sail } from './models.js';
+import { MATS, part, boxPart, mat, hullGeometry, sail, woodTint, keepApart, mergeByMaterial } from './models.js';
 
 // Enemy ships, styled by era. The roles (skiff, troop barge, fire galley,
 // flagship) stay the same; the era changes how they look: oared sail boats,
@@ -23,18 +23,21 @@ const DIMS = {
 };
 
 const cache = new Map();
-function m(color, opts) {
-  const key = color + JSON.stringify(opts || {});
-  if (!cache.has(key)) cache.set(key, mat(color, opts));
+function m(color, opts = {}) {
+  const key = color + JSON.stringify(opts);
+  if (!cache.has(key)) cache.set(key, mat(color, { surface: 'paint', ...opts }));
   return cache.get(key);
 }
+// Wooden parts in a target color.
+const woodM = (color) => m(woodTint(color), { surface: 'wood' });
+const clothM = (color) => m(color, { surface: 'cloth', scale: 2.5, side: THREE.DoubleSide, sheen: 0.5, sheenRoughness: 0.8, sheenColor: 0xffffff });
 
-const FIRE = mat(0xff8a2a, { emissive: 0xff5a00, emissiveIntensity: 1.6 });
-const CROSS = mat(0xa8322a, { side: THREE.DoubleSide });
-const DARK = mat(0x1d1d20);
-const STEEL = mat(0x5a5e64, { metalness: 0.5, roughness: 0.45 });
+const FIRE = mat(0xff8a2a, { emissive: 0xff6a10, emissiveIntensity: 5 });
+const CROSS = mat(0xa8322a, { surface: 'cloth', side: THREE.DoubleSide });
+const DARK = mat(0x1d1d20, { surface: 'metal', metalness: 0.5 });
+const STEEL = mat(0x5a5e64, { surface: 'metal', metalness: 0.7, roughness: 0.45 });
 
-const cyl = (rt, rb, h, seg, material, x, y, z) => part(new THREE.CylinderGeometry(rt, rb, h, seg), material, x, y, z);
+const cyl = (rt, rb, h, seg, material, x, y, z) => part(new THREE.CylinderGeometry(rt, rb, h, Math.max(seg, 12)), material, x, y, z);
 
 export function styleFor(stage) {
   return STYLES[Math.min(Math.max(stage, 1), STYLES.length) - 1];
@@ -45,8 +48,8 @@ export function makeShip(type, stage, armoured = false) {
   const dm = DIMS[type] || DIMS.skiff;
   const { len: L, w: Wd, d: D } = dm;
   const g = new THREE.Group();
-  const hullMat = m(st.hull, st.steel ? { metalness: 0.35, roughness: 0.5 } : undefined);
-  const deckMat = st.steel ? m(0x55585d) : MATS.wood;
+  const hullMat = st.steel ? m(st.hull, { metalness: 0.45, roughness: 0.5 }) : woodM(st.hull);
+  const deckMat = st.steel ? m(0x55585d, { surface: 'metal', metalness: 0.4 }) : MATS.wood;
   const out = { group: g, troops: null, smoke: [], flame: null, radar: null };
 
   // Hull: pointed bow, square stern. Barges get a blunt bow.
@@ -94,7 +97,7 @@ export function makeShip(type, stage, armoured = false) {
 
   if (st.rig === 'sail') {
     const masts = st.masts + (type === 'flagship' ? 1 : 0);
-    const sailMat = m(st.sail, { side: THREE.DoubleSide });
+    const sailMat = clothM(st.sail);
     for (let k = 0; k < masts; k++) {
       const x = masts === 1 ? (type === 'barge' ? -0.4 : -0.05) : -L * 0.3 + (k * L * 0.55) / (masts - 1);
       const hgt = 1.25 * scale * (k === Math.floor(masts / 2) ? 1 : 0.85);
@@ -132,7 +135,7 @@ export function makeShip(type, stage, armoured = false) {
     g.add(boxPart(0.32 * scale, 0.2, Wd * 0.5, m(0x9aa1a8), -L * 0.05, top + 0.4, 0));
     g.add(boxPart(0.04, 0.05, Wd * 0.46, DARK, -L * 0.05 + 0.165 * scale, top + 0.43, 0));
     g.add(cyl(0.025, 0.03, 0.6 * scale, 6, DARK, -L * 0.12, top + 0.75 * scale, 0));
-    const radar = boxPart(0.04, 0.08, 0.34 * scale, DARK, -L * 0.12, top + 1.0 * scale, 0);
+    const radar = keepApart(boxPart(0.04, 0.08, 0.34 * scale, DARK, -L * 0.12, top + 1.0 * scale, 0));
     g.add(radar);
     out.radar = radar;
     g.add(boxPart(0.26 * scale, 0.14, 0.22 * scale, m(0x6b7278), -L * 0.36, top + 0.07, 0));
@@ -188,7 +191,7 @@ export function makeShip(type, stage, armoured = false) {
     // Fire pot at the bow, glowing.
     const bx = L / 2 - L * 0.3;
     g.add(cyl(0.12, 0.09, 0.14, 8, st.steel ? STEEL : MATS.iron, bx, top + 0.07, 0));
-    const flame = part(new THREE.ConeGeometry(0.1, 0.26, 7), FIRE, bx, top + 0.27, 0);
+    const flame = keepApart(part(new THREE.ConeGeometry(0.1, 0.26, 7), FIRE, bx, top + 0.27, 0));
     flame.castShadow = false;
     g.add(flame);
     out.flame = flame;
@@ -198,11 +201,12 @@ export function makeShip(type, stage, armoured = false) {
     // A long pennant marks the boss.
     const pole = cyl(0.02, 0.02, 0.5, 6, MATS.woodDark, -L / 2 + 0.15, top + 0.6, 0);
     g.add(pole);
-    const pennant = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.18), m(0xa8322a, { side: THREE.DoubleSide }));
+    const pennant = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.18), clothM(0xa8322a));
     pennant.position.set(-L / 2 + 0.45, top + 0.78, 0);
     g.add(pennant);
-    out.pennant = pennant;
+    out.pennant = keepApart(pennant);
   }
 
+  mergeByMaterial(g);
   return out;
 }

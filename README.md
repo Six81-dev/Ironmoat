@@ -6,7 +6,8 @@ fleet coming in from the sea. Each campaign stage moves your arsenal forward
 through history, from catapults to guided missiles.
 
 Every model in the game (keeps, walls, catapults, ships, sappers) is built in
-code from primitives. There are no model or texture files.
+code from primitives, and every texture is painted in code at startup. There are
+no model or image files.
 
 ## Status
 
@@ -30,6 +31,32 @@ npm run build    # static build in dist/, works from any folder
 Add `?seed=123` to the URL to replay the first map. Add `?era=6` (or `#era6`) to unlock
 eras up to that number on the title screen without clearing the stages before it.
 Add `?debug` to expose the game as `window.ironmoat` in the console.
+
+## Graphics
+
+The look is stylized realism with physically based (PBR) materials:
+
+- **Textures painted in code.** `src/render/texgen.js` paints seamless albedo,
+  normal and occlusion/roughness maps for stone, rock, wood, metal, paint,
+  cloth, shingles, grass, sand and dirt. Models sample them by triplanar
+  projection, so any primitive gets evenly scaled detail without UVs.
+- **Lighting.** A gradient sky with a sun glow is baked into an environment map
+  for reflections and fill light, with soft sun shadows and ACES tone mapping.
+  Each era has its own sun angle, sky, fog and color grade.
+- **Terrain and water.** One continuous height field with flat buildable land,
+  sloping beaches, outcrops, a deepening seabed and woods beyond the play area.
+  The sea has moving waves, depth-based color, shoreline foam, ship wakes and
+  ripples where shots land. Claimed land is tinted blue with a bright border,
+  and buildable land shows a faint grid.
+- **Effects.** Billboard smoke, fire, sparks, dust and spray, physical debris
+  that bounces and settles, flash lights, shock rings, projectile trails,
+  muzzle blasts, burning ships, scorched ground and crumbling walls.
+- **Post-processing.** Bloom on fire and flashes, a vignette and color grade,
+  and multisampled anti-aliasing.
+
+The title screen has a **Graphics** setting (Low, Medium, High). It is picked
+automatically on first load from the device and remembered. Low turns off
+post-processing and soft shadows, halves texture size and caps particles.
 
 ## The campaign
 
@@ -116,9 +143,17 @@ High scores are kept in the browser's local storage.
 | `src/enclosure.js` | The enclosure rule (flood fill) |
 | `src/pieces.js` | Stone piece shapes and rotation |
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
-| `src/render/models.js` | Procedural models (keeps, walls, catapult, sappers) |
+| `src/render/models.js` | Procedural models (keeps, walls, catapult, sappers, rocks, trees) |
+| `src/render/texgen.js` | Procedural PBR texture painting (no DOM, testable) |
+| `src/render/materials.js` | PBR material library and the triplanar shader patch |
+| `src/render/quality.js` | Graphics quality tiers and auto-detection |
+| `src/render/environment.js` | Sky, sun, image-based lighting and per-era light |
+| `src/render/terrain.js` | Height-field terrain, splat shader, claim tint and grid |
+| `src/render/water.js` | Sea shader: waves, depth color, foam, wakes, ripples |
+| `src/render/particles.js` | Billboard particle pools and the procedural atlas |
+| `src/render/post.js` | Bloom, tone mapping, grade and vignette |
 | `src/render/weapons.js` | Era weapon and projectile models |
 | `src/render/fleet.js` | Era-styled enemy ships |
 | `src/render/world.js` | Three.js scene that mirrors the game state |
-| `src/render/effects.js` | Pooled particle bursts |
+| `src/render/effects.js` | Effects director: explosions, splashes, debris, trails |
 | `src/ui.js`, `src/input.js`, `src/main.js` | HUD, mouse and keyboard, main loop |

@@ -1,35 +1,37 @@
 import * as THREE from 'three';
-import { MATS, makeCatapult, part, boxPart, mat } from './models.js';
+import { MATS, makeCatapult, part, boxPart, mat, platform, spokedWheel, keepApart, mergeByMaterial } from './models.js';
 
 // Emplacement models, one per era. Each is a 2x2 footprint centred on the
 // origin, with a `turret` group that faces +x and is turned to aim. Every
 // factory returns { group, turret, animate(ready, dt, time), kick() }.
 
 const W = {
-  steel: mat(0x55595f, { metalness: 0.5, roughness: 0.45 }),
-  steelDark: mat(0x34373c, { metalness: 0.5, roughness: 0.5 }),
-  olive: mat(0x5d6b3a),
-  oliveDark: mat(0x434d29),
-  bronze: mat(0x9a6a2e, { metalness: 0.6, roughness: 0.35 }),
-  black: mat(0x1f1f22, { metalness: 0.3, roughness: 0.6 }),
-  sandbag: mat(0xb9a678),
-  warhead: mat(0xd8d4c8),
-  stripe: mat(0xc23a2c),
-  lamp: mat(0x58ff7a, { emissive: 0x2a9a40 }),
+  steel: mat(0x5d6268, { surface: 'paint', metalness: 0.6, roughness: 0.45 }),
+  steelDark: mat(0x3a3d42, { surface: 'metal', metalness: 0.7, roughness: 0.5 }),
+  olive: mat(0x5d6b3a, { surface: 'paint', clearcoat: 0.3, clearcoatRoughness: 0.5 }),
+  oliveDark: mat(0x434d29, { surface: 'paint' }),
+  bronze: mat(0xb07a38, { surface: 'metal', metalness: 1, roughness: 0.32 }),
+  black: mat(0x24242a, { surface: 'metal', metalness: 0.7, roughness: 0.55 }),
+  sandbag: mat(0xc4b088, { surface: 'cloth', scale: 3 }),
+  warhead: mat(0xdcd8cc, { surface: 'paint', clearcoat: 0.5 }),
+  stripe: mat(0xc23a2c, { surface: 'paint' }),
+  lamp: mat(0x58ff7a, { emissive: 0x2aff60, emissiveIntensity: 2.5 }),
+  concrete: mat(0xb4b0a6, { surface: 'plain', roughness: 0.9 }),
   lampOff: mat(0x553322, { emissive: 0x220000 }),
 };
 
-const cyl = (rt, rb, h, seg, material, x, y, z) => part(new THREE.CylinderGeometry(rt, rb, h, seg), material, x, y, z);
+const cyl = (rt, rb, h, seg, material, x, y, z) => part(new THREE.CylinderGeometry(rt, rb, h, Math.max(seg, 14)), material, x, y, z);
 
 function wheel(r, w, material, x, y, z) {
-  const m = cyl(r, r, w, 12, material, x, y, z);
+  if (material === MATS.woodDark && r > 0.2) return spokedWheel(r, w, x, y, z);
+  const m = cyl(r, r, w, 16, material, x, y, z);
   m.rotation.x = Math.PI / 2;
   return m;
 }
 
 function base(material = MATS.stoneDark) {
   const g = new THREE.Group();
-  g.add(boxPart(1.85, 0.2, 1.85, material, 0, 0.1, 0));
+  g.add(platform(material));
   const turret = new THREE.Group();
   turret.position.y = 0.2;
   g.add(turret);
@@ -76,7 +78,7 @@ function trebuchet() {
   const weight = boxPart(0.36, 0.34, 0.4, MATS.stoneDark, 0, -0.6, 0);
   arm.add(weight);
   arm.add(boxPart(0.03, 0.25, 0.03, MATS.rope, 0, 1.45, 0));
-  const stone = part(new THREE.DodecahedronGeometry(0.13), MATS.ammo, 0, 1.3, 0);
+  const stone = keepApart(part(new THREE.DodecahedronGeometry(0.13, 1), MATS.ammo, 0, 1.3, 0));
   arm.add(stone);
   turret.add(arm);
   arm.rotation.z = 1.9;
@@ -137,7 +139,7 @@ function cannon() {
 // Mortar: a squat bronze tube in a heavy bed, pointing steeply up.
 function mortar() {
   const { g, turret } = base();
-  g.children[0].material = MATS.stone;
+  g.children[0].children[0].material = MATS.stone;
   for (const [x, z] of [
     [-0.75, -0.75],
     [0.75, -0.75],
@@ -161,7 +163,7 @@ function mortar() {
   barrel.add(trunnion);
   barrel.rotation.z = -0.5; // tilt the mouth toward +x
   turret.add(barrel);
-  const bomb = part(new THREE.SphereGeometry(0.14, 10, 8), W.black, -0.55, 0.36, 0.45);
+  const bomb = keepApart(part(new THREE.SphereGeometry(0.14, 14, 10), W.black, -0.55, 0.36, 0.45));
   g.add(bomb);
   let recoil = 0;
   return {
@@ -180,7 +182,7 @@ function mortar() {
 
 // Field gun: shielded, long barrel, spoked wheels and a split trail.
 function artillery() {
-  const { g, turret } = base(MATS.stoneDark);
+  const { g, turret } = base(W.concrete);
   for (const z of [-0.45, 0.45]) {
     turret.add(wheel(0.36, 0.08, MATS.woodDark, 0.1, 0.36, z));
     turret.add(wheel(0.1, 0.12, W.steelDark, 0.1, 0.36, z));
@@ -220,7 +222,7 @@ function artillery() {
 
 // Missile launcher: a tracked base with a four-cell box launcher.
 function missile() {
-  const { g, turret } = base(W.steelDark);
+  const { g, turret } = base(W.concrete);
   for (const z of [-0.6, 0.6]) {
     g.add(boxPart(1.7, 0.22, 0.3, W.black, 0, 0.31, z));
     for (const x of [-0.6, -0.2, 0.2, 0.6]) g.add(wheel(0.1, 0.32, W.steelDark, x, 0.3, z));
@@ -240,14 +242,14 @@ function missile() {
     [0.31, 0.12],
   ]) {
     pod.add(boxPart(0.02, 0.17, 0.2, W.black, 0.635, y, z));
-    const nose = cyl(0, 0.07, 0.16, 8, W.warhead, 0.7, y, z);
+    const nose = keepApart(cyl(0, 0.07, 0.16, 8, W.warhead, 0.7, y, z));
     nose.rotation.z = -Math.PI / 2;
     pod.add(nose);
     noses.push(nose);
   }
   pod.rotation.z = 0.45;
   turret.add(pod);
-  const lamp = part(new THREE.SphereGeometry(0.045, 8, 6), W.lamp, 0.45, 0.35, 0.32);
+  const lamp = keepApart(part(new THREE.SphereGeometry(0.045, 8, 6), W.lamp, 0.45, 0.35, 0.32));
   turret.add(lamp);
   let fired = 0;
   return {
@@ -268,7 +270,9 @@ function missile() {
 const FACTORIES = { catapult, trebuchet, cannon, mortar, artillery, missile };
 
 export function makeWeapon(kind) {
-  return (FACTORIES[kind] || catapult)();
+  const w = (FACTORIES[kind] || catapult)();
+  mergeByMaterial(w.group);
+  return w;
 }
 
 // ---- projectiles ---------------------------------------------------------
@@ -285,9 +289,9 @@ function shellGeometry(r, len) {
 }
 
 const PMATS = {
-  fire: mat(0xff7a1a, { emissive: 0xff5a00, emissiveIntensity: 1.4 }),
-  missile: mat(0xe4e0d6),
-  shell: mat(0xb08d3a, { metalness: 0.6, roughness: 0.35 }),
+  fire: mat(0xff7a1a, { emissive: 0xff6a10, emissiveIntensity: 4 }),
+  missile: mat(0xe4e0d6, { surface: 'paint', clearcoat: 0.6 }),
+  shell: mat(0xc09a40, { surface: 'metal', metalness: 1, roughness: 0.3 }),
 };
 
 // Returns a mesh (or group) for a projectile of the given kind.
