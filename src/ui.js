@@ -374,13 +374,21 @@ function drawPiece(canvas, cells) {
   if (!cells.length) return;
   const bw = Math.max(...cells.map((c) => c[0])) + 1;
   const bh = Math.max(...cells.map((c) => c[1])) + 1;
-  const size = Math.min(16, Math.floor(Math.min(W / (bw + 1), H / (bh + 1))));
+  const size = Math.floor(Math.min(W / 3.2, W / (bw + 0.5), H / (bh + 0.5)));
   const ox = (W - bw * size) / 2;
   const oy = (H - bh * size) / 2;
+  const gap = Math.max(1, size * 0.08);
+  const edge = Math.max(2, size * 0.16);
   for (const [x, y] of cells) {
-    ctx.fillStyle = '#b9b1a3';
-    ctx.fillRect(ox + x * size, oy + y * size, size - 1, size - 1);
-    ctx.fillStyle = '#8a8377';
-    ctx.fillRect(ox + x * size, oy + y * size + size - 4, size - 1, 3);
+    const px = ox + x * size + gap / 2;
+    const py = oy + y * size + gap / 2;
+    const s = size - gap;
+    // A dressed stone block: light face, darker lower lip, faint top highlight.
+    ctx.fillStyle = '#c9c0ae';
+    ctx.fillRect(px, py, s, s);
+    ctx.fillStyle = '#8d8574';
+    ctx.fillRect(px, py + s - edge, s, edge);
+    ctx.fillStyle = 'rgba(255, 250, 235, 0.45)';
+    ctx.fillRect(px, py, s, Math.max(1, edge * 0.45));
   }
 }

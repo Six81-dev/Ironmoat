@@ -1,3 +1,7 @@
+import '@fontsource/cinzel/latin-600.css';
+import '@fontsource/cinzel/latin-700.css';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-600.css';
 import { Game, PHASE } from './game.js';
 import { WorldView } from './render/world.js';
 import { UI, eraTitle } from './ui.js';
@@ -44,6 +48,19 @@ const input = new Input(view, { onPause: togglePause });
 // (CONFIG.touch.mendBonus). ?touch forces this on a desktop for testing.
 const touch = isTouchDevice() || params.has('touch');
 document.body.classList.toggle('touch', touch);
+// Keep the browser's own pinch-zoom and Safari's gesture zoom out of play, so
+// two fingers always reach the map. One-finger scrolling (the title card on a
+// short screen) still works.
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener(
+  'touchmove',
+  (e) => {
+    if (e.touches.length > 1) e.preventDefault();
+  },
+  { passive: false },
+);
 ui.touch = touch;
 const tapButton = (id, fn) => {
   const el = document.getElementById(id);

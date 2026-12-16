@@ -1,7 +1,7 @@
 import { PHASE } from './game.js';
 import { pieceAnchor } from './pieces.js';
 import { CONFIG } from './config.js';
-import { liftedY } from './touch.js';
+import { liftedY, twoFinger } from './touch.js';
 
 // Turns mouse, touch and keyboard into game actions and keeps the cursor state
 // the view needs for ghosts and the reticle.
@@ -23,6 +23,7 @@ export class Input {
     this.touches = new Map(); // pointerId -> { x, y, x0, y0 }
     this.drag = null; // pointerId of the finger dragging a stone
     this.multi = null; // two-finger gesture: { t0, ok }
+    this.pinch = null; // last two-finger midpoint and spread, for pan and zoom
     this.tapOk = false; // the current one-finger touch is still a clean tap
 
     const c = view.canvas;
@@ -78,7 +79,24 @@ export class Input {
       this.cancelDrag();
       this.tapOk = false;
       this.multi = this.touches.size === 2 ? { t0: e.timeStamp, ok: true } : null;
+      this.startPinch();
     }
+  }
+
+  // Two fingers pan and pinch-zoom the map; a third finger is ignored.
+  startPinch() {
+    const [a, b] = this.touches.values();
+    this.pinch = this.touches.size >= 2 ? twoFinger(a, b) : null;
+  }
+
+  movePinch() {
+    if (!this.pinch || this.touches.size < 2) return;
+    const [a, b] = this.touches.values();
+    const now = twoFinger(a, b);
+    const prev = this.pinch;
+    const scale = prev.dist > 8 && now.dist > 8 ? now.dist / prev.dist : 1;
+    this.view.touchGesture(prev.mid, now.mid, scale);
+    this.pinch = now;
   }
 
   onTouchMove(e) {
@@ -92,12 +110,15 @@ export class Input {
       if (this.multi) this.multi.ok = false;
     }
     if (this.drag === e.pointerId) this.aimLifted(t.x, t.y);
+    else if (this.pinch) this.movePinch();
   }
 
   onTouchUp(e, cancelled) {
     const t = this.touches.get(e.pointerId);
     if (!t) return;
     this.touches.delete(e.pointerId);
+    // Lifting one of three fingers re-anchors the pinch; down to one ends it.
+    if (this.pinch) this.startPinch();
     const g = this.game;
     if (this.drag === e.pointerId) {
       this.drag = null;
