@@ -3,8 +3,9 @@
 export const CONFIG = {
   grid: { w: 40, h: 30 },
 
-  // Phase lengths in seconds.
-  timers: { arm: 10, siege: 25, mend: 20 },
+  // Phase lengths in seconds. `warning` is the frozen heads-up shown before
+  // each Arm, Siege and Mend begins (0 turns it off).
+  timers: { arm: 10, siege: 25, mend: 20, warning: 3 },
 
   map: {
     keepCount: 6,

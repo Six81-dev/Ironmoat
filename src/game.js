@@ -79,6 +79,8 @@ export class Game {
     this.phase = PHASE.MUSTER;
     this.phaseTime = 0;
     this.phaseLength = 0;
+    this.warnLeft = 0; // heads-up pause before a timed phase starts
+    this.warnLength = 0;
     this.round = 0;
     this.stage = stage;
     this.score = score;
@@ -164,11 +166,23 @@ export class Game {
     return this.keeps.filter((k) => k.held);
   }
 
+  // Timed phases (Arm, Siege, Mend) open with a short warning: the game is
+  // frozen and the player can't act until it runs out, so no phase starts
+  // abruptly. 'phase' fires when the warning begins, 'phaseStart' when play does.
   enterPhase(phase, length) {
     this.phase = phase;
     this.phaseTime = length;
     this.phaseLength = length;
-    this.emit('phase', { phase });
+    const timed = phase === PHASE.ARM || phase === PHASE.SIEGE || phase === PHASE.MEND;
+    this.warnLength = timed ? Math.max(0, this.cfg.timers.warning || 0) : 0;
+    this.warnLeft = this.warnLength;
+    this.emit('phase', { phase, warning: this.warnLength });
+    if (this.warnLeft === 0) this.emit('phaseStart', { phase });
+  }
+
+  // True while the heads-up before a phase is still counting down.
+  get warning() {
+    return this.warnLeft > 0;
   }
 
   // ---- Muster ------------------------------------------------------------
@@ -223,7 +237,7 @@ export class Game {
   }
 
   canPlaceEmplacement(x, y) {
-    if (this.phase !== PHASE.ARM || this.armLeft <= 0) return false;
+    if (this.phase !== PHASE.ARM || this.warning || this.armLeft <= 0) return false;
     for (let dy = 0; dy < 2; dy++) {
       for (let dx = 0; dx < 2; dx++) {
         const tx = x + dx;
@@ -261,7 +275,7 @@ export class Game {
   }
 
   endArm() {
-    if (this.phase !== PHASE.ARM) return;
+    if (this.phase !== PHASE.ARM || this.warning) return;
     if (this.wavesSpawned === 0) this.spawnWave();
     for (const e of this.emplacements) {
       e.ready = true;
@@ -312,7 +326,7 @@ export class Game {
   }
 
   fire(fx, fy) {
-    if (this.phase !== PHASE.SIEGE) return false;
+    if (this.phase !== PHASE.SIEGE || this.warning) return false;
     const e = this.nextShooter(fx, fy);
     if (!e) {
       this.emit('noShot', { x: fx, y: fy, reason: this.readyCount() ? 'range' : 'reload' });
@@ -856,13 +870,13 @@ export class Game {
   // ---- Mend --------------------------------------------------------------
 
   rotatePiece() {
-    if (this.phase !== PHASE.MEND || !this.piece) return;
+    if (this.phase !== PHASE.MEND || this.warning || !this.piece) return;
     this.piece = { ...this.piece, cells: rotateCells(this.piece.cells) };
     this.emit('rotate', {});
   }
 
   canPlacePiece(cells, ox, oy) {
-    if (this.phase !== PHASE.MEND) return false;
+    if (this.phase !== PHASE.MEND || this.warning) return false;
     for (const [cx, cy] of cells) {
       const x = ox + cx;
       const y = oy + cy;
@@ -970,6 +984,13 @@ export class Game {
   update(dt) {
     if (this.phase === PHASE.OVER || this.phase === PHASE.MUSTER) {
       this.updateSinking(dt);
+      return;
+    }
+    if (this.warnLeft > 0) {
+      // Frozen: only wrecks already going down keep sinking.
+      this.updateSinking(dt);
+      this.warnLeft = Math.max(0, this.warnLeft - dt);
+      if (this.warnLeft === 0) this.emit('phaseStart', { phase: this.phase });
       return;
     }
     this.phaseTime -= dt;
