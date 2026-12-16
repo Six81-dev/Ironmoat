@@ -10,11 +10,11 @@ const MOOD = { muster: 'calm', arm: 'build', siege: 'siege', mend: 'mend' };
 const TIMED = new Set(['arm', 'siege', 'mend']);
 
 export class SoundDirector {
-  constructor(engine, panAt = () => ({ pan: 0, vol: 1 })) {
+  constructor(engine, panAt = () => ({ pan: 0, vol: 1 }), musicOpts = {}) {
     this.e = engine;
     this.sfx = new Sfx(engine);
     this.amb = new Ambience(engine);
-    this.music = new Music(engine);
+    this.music = new Music(engine, musicOpts);
     this.panAt = panAt;
     this.game = null;
     this.launched = new Set();
@@ -110,7 +110,7 @@ export class SoundDirector {
           s.wave(era);
           break;
         case 'flagship':
-          s.flagship();
+          if (!this.music.rec.sting('sting-flagship', { duck: true })) s.flagship();
           break;
         case 'quota':
           s.quota();
@@ -123,8 +123,9 @@ export class SoundDirector {
           break;
         case 'gameOver':
           this.music.setMood('off');
-          if (ev.result === 'won') s.win();
-          else s.lose();
+          if (ev.result === 'won') {
+            if (!this.music.rec.sting('sting-victory')) s.win();
+          } else if (!this.music.rec.sting('sting-defeat')) s.lose();
           break;
       }
     }
