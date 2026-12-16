@@ -1,4 +1,5 @@
 import { midiHz } from './synth.js';
+import { Recorded } from './recorded.js';
 
 // A generated score that follows the game. A step sequencer on a 16th-note
 // grid schedules notes a little ahead of time. The mood follows the phase
@@ -9,6 +10,11 @@ import { midiHz } from './synth.js';
 //   industrial        strings, low brass ostinato, marching snare
 //   modern            synth bass, arpeggiator, pad, kick/snare/hats
 // Mood and era changes land on the next bar line so the music never lurches.
+//
+// Recorded loops (recorded.js) take over whenever one is loaded for the
+// mood and era; this score then fades out and stops scheduling notes, and
+// fades back in if a recording isn't there (the missile era, a slow
+// network, or a failed file).
 
 const ROOT = 50; // D3
 const SCALE = [0, 2, 3, 5, 7, 8, 10]; // D natural minor
@@ -35,7 +41,7 @@ const GROUP = {
 const EPS = 0.0001;
 
 export class Music {
-  constructor(engine) {
+  constructor(engine, opts = {}) {
     this.e = engine;
     this.mood = 'title';
     this.want = 'title';
@@ -46,6 +52,10 @@ export class Music {
     this.bar = 0;
     this.nextTime = 0;
     this.motif = null;
+    this.rec = new Recorded(engine, opts);
+    this.procBus = null;
+    this.procOn = true;
+    this.quietAt = 0; // when the fade-out of this score finishes
   }
 
   // mood: a MOODS key, or 'off' to fade out.
@@ -65,17 +75,43 @@ export class Music {
     const e = this.e;
     if (!e.running) return;
     const now = e.ctx.currentTime;
+    this.setProc(!this.rec.update(this.want, this.wantEra));
+    const audible = this.procOn || now < this.quietAt;
     if (this.nextTime < now - 0.25) this.nextTime = now + 0.05; // fell behind (tab hidden, first start)
     while (this.nextTime < now + 0.2) {
-      if (this.step % 16 === 0) this.barLine();
-      if (this.mood !== 'off') this.playStep(this.step % 16, this.nextTime);
+      if (this.step % 16 === 0) this.barLine(audible);
+      if (this.mood !== 'off' && audible) this.playStep(this.step % 16, this.nextTime);
       const m = MOODS[this.mood] || MOODS.calm;
       this.nextTime += 60 / m.bpm / 4;
       this.step++;
     }
   }
 
-  barLine() {
+  // Fade this score out while a recording plays, back in when it stops.
+  setProc(on) {
+    if (on === this.procOn) return;
+    this.procOn = on;
+    this.bus();
+    const now = this.e.ctx.currentTime;
+    for (const g of [this.procBus.gain, this.procVerb.gain]) {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(on ? 1 : 0, now + 1.5);
+    }
+    if (!on) this.quietAt = now + 1.6;
+  }
+
+  bus() {
+    if (!this.procBus || this.procBus.context !== this.e.ctx) {
+      this.procBus = this.e.ctx.createGain();
+      this.procBus.connect(this.e.duck);
+      this.procVerb = this.e.ctx.createGain();
+      this.procVerb.connect(this.e.musicVerb);
+    }
+    return this.procBus;
+  }
+
+  barLine(audible = true) {
     const changed = this.want !== this.mood || this.wantEra !== this.era;
     if (changed) {
       this.mood = this.want;
@@ -85,7 +121,7 @@ export class Music {
     }
     if (!this.motif || this.bar % 8 === 0) this.motif = makeMotif();
     this.bar++;
-    if (this.mood === 'off') return;
+    if (this.mood === 'off' || !audible) return;
     const t = this.nextTime;
     const [root, q] = this.chord();
     const barLen = (60 / MOODS[this.mood].bpm) * 4;
@@ -154,12 +190,13 @@ export class Music {
     const ctx = this.e.ctx;
     const g = ctx.createGain();
     g.gain.value = gain;
-    g.connect(this.e.duck);
+    g.connect(this.bus());
     if (verb) {
+      this.bus();
       const s = ctx.createGain();
       s.gain.value = verb;
       g.connect(s);
-      s.connect(this.e.musicVerb);
+      s.connect(this.procVerb);
     }
     return g;
   }
