@@ -64,8 +64,8 @@ describe('Era table', () => {
     const bonus = CONFIG.touch.mendBonus;
     expect(bonus).toBeGreaterThan(0);
     expect(stageConfig(CONFIG, 1, { touch: true }).timers.mend).toBe(20 + bonus);
-    expect(stageConfig(CONFIG, 6, { touch: true }).timers.mend).toBe(15 + bonus);
-    expect(stageConfig(CONFIG, 6).timers.mend).toBe(15);
+    expect(stageConfig(CONFIG, 6, { touch: true }).timers.mend).toBe(16 + bonus);
+    expect(stageConfig(CONFIG, 6).timers.mend).toBe(16);
     // The touch tunables stay readable on the stage config.
     expect(stageConfig(CONFIG, 1, { touch: true }).touch.liftPx).toBe(CONFIG.touch.liftPx);
   });
@@ -76,7 +76,7 @@ describe('Era table', () => {
     expect(s1.fleet.quota).toBe(10);
     expect(s6.fleet.quota).toBe(30);
     expect(s1.timers.mend).toBe(20);
-    expect(s6.timers.mend).toBe(15);
+    expect(s6.timers.mend).toBe(16);
     expect(s6.map.keepCount).toBeLessThan(s1.map.keepCount);
     expect(s6.map.keepCount).toBeGreaterThanOrEqual(3);
     expect(s1.pieces.weights[5]).toBeUndefined();

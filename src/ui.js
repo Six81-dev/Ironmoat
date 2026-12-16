@@ -249,6 +249,12 @@ export class UI {
         case 'wave':
           if (e.n > 1) this.toast(`Wave ${e.n}: ${e.count} more ships sighted`, 'bad');
           break;
+        case 'fleetWithdraws':
+          this.toast(`${e.count} ship${e.count === 1 ? '' : 's'} turn${e.count === 1 ? 's' : ''} for home`, 'good');
+          break;
+        case 'dropBlocked':
+          this.toast(e.why || "Can't build there", 'muted');
+          break;
         case 'noShot':
           this.toast(e.reason === 'range' ? 'Out of range' : 'Reloading…', 'muted');
           break;

@@ -3,6 +3,19 @@ import { pieceAnchor } from './pieces.js';
 import { CONFIG } from './config.js';
 import { liftedY, twoFinger } from './touch.js';
 
+// Held keys that pan the camera: [right, forward] in screen terms.
+const PAN_KEYS = {
+  w: [0, 1],
+  arrowup: [0, 1],
+  s: [0, -1],
+  arrowdown: [0, -1],
+  a: [-1, 0],
+  arrowleft: [-1, 0],
+  d: [1, 0],
+  arrowright: [1, 0],
+};
+const PAN_SPEED = 18; // tiles per second at the default zoom
+
 // Turns mouse, touch and keyboard into game actions and keeps the cursor state
 // the view needs for ghosts and the reticle.
 //
@@ -25,6 +38,7 @@ export class Input {
     this.multi = null; // two-finger gesture: { t0, ok }
     this.pinch = null; // last two-finger midpoint and spread, for pan and zoom
     this.tapOk = false; // the current one-finger touch is still a clean tap
+    this.panKeys = new Set(); // held camera keys (see PAN_KEYS)
 
     const c = view.canvas;
     c.addEventListener('pointermove', (e) => {
@@ -45,6 +59,21 @@ export class Input {
     c.addEventListener('pointercancel', up);
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('keydown', (e) => this.onKey(e));
+    window.addEventListener('keyup', (e) => this.panKeys.delete(PAN_KEYS[e.key.toLowerCase()] ? e.key.toLowerCase() : ''));
+    window.addEventListener('blur', () => this.panKeys.clear());
+  }
+
+  // Keyboard camera: held WASD or arrow keys pan, C recentres. Called each
+  // frame with the real frame time, so panning works while paused too.
+  tick(dt) {
+    if (!this.panKeys.size) return;
+    let right = 0;
+    let fwd = 0;
+    for (const k of this.panKeys) {
+      right += PAN_KEYS[k][0];
+      fwd += PAN_KEYS[k][1];
+    }
+    if (right || fwd) this.view.panBy(right * PAN_SPEED * dt, fwd * PAN_SPEED * dt);
   }
 
   // ---- touch -------------------------------------------------------------
@@ -127,11 +156,12 @@ export class Input {
         this.aimLifted(t.x, t.y);
         this.refresh();
         const s = this.state;
-        if (s.pieceAnchor && s.pieceValid && g.dropPiece(s.pieceAnchor[0], s.pieceAnchor[1])) {
+        if (s.pieceAnchor && g.tryDrop(s.pieceAnchor[0], s.pieceAnchor[1])) {
           if (navigator.vibrate) navigator.vibrate(12);
           this.client = null; // the next stone appears when a finger lands again
         }
-        // On a red ghost nothing drops, and the ghost stays put to show why.
+        // On a red ghost nothing drops, a toast says why, and the ghost stays
+        // put to show where.
       }
       return;
     }
@@ -247,7 +277,7 @@ export class Input {
         g.fire(s.fx, s.fy);
         break;
       case PHASE.MEND:
-        if (s.pieceAnchor) g.dropPiece(s.pieceAnchor[0], s.pieceAnchor[1]);
+        if (s.pieceAnchor) g.tryDrop(s.pieceAnchor[0], s.pieceAnchor[1]);
         break;
       default:
         break;
@@ -258,6 +288,15 @@ export class Input {
     if (!this.enabled || !this.game) return;
     const g = this.game;
     const k = e.key.toLowerCase();
+    if (PAN_KEYS[k]) {
+      e.preventDefault(); // arrows would scroll the page
+      this.panKeys.add(k);
+      return;
+    }
+    if (k === 'c' || k === 'home') {
+      this.view.fitCamera();
+      return;
+    }
     if (k === 'p' || k === 'escape') {
       if (this.onPause) this.onPause();
       return;
@@ -267,7 +306,7 @@ export class Input {
     } else if (k === ' ' && g.phase === PHASE.MEND) {
       e.preventDefault();
       this.refresh();
-      if (this.state.pieceAnchor) g.dropPiece(this.state.pieceAnchor[0], this.state.pieceAnchor[1]);
+      if (this.state.pieceAnchor) g.tryDrop(this.state.pieceAnchor[0], this.state.pieceAnchor[1]);
     } else if (k === 'enter' && g.phase === PHASE.ARM) {
       g.endArm();
     }

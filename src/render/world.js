@@ -59,6 +59,11 @@ function scorchTexture() {
 }
 
 // WorldView owns the Three.js scene and mirrors a Game's state each frame.
+// Screens narrower than this (width / height) count as upright phones.
+const PORTRAIT_ASPECT = 0.85;
+// Tiles across an upright phone once the home keep is chosen.
+const PORTRAIT_SPAN = 22;
+
 export class WorldView {
   constructor(container) {
     this.container = container;
@@ -129,14 +134,23 @@ export class WorldView {
   // Frames the map for the screen shape. Wide screens get the classic view;
   // narrow and portrait screens pull back (and look down more steeply) until
   // the whole coast fits across, and can pinch in from there.
+  //
+  // On an upright phone the whole coast is only ~10 px a tile, too small to
+  // place stone by finger, so once a home keep is chosen the view frames a
+  // narrower strip (PORTRAIT_SPAN tiles) around it. Two fingers pan from there.
   fitCamera() {
     if (!this.w) return;
-    const cx = this.w / 2;
-    const tz = this.h / 2 + 1.5;
     const aspect = this.camera.aspect;
+    const portrait = aspect < PORTRAIT_ASPECT;
+    const focused = portrait && this.focusX != null;
+    const span = focused ? Math.min(PORTRAIT_SPAN, this.w - 6) : this.w - 6;
+    const cx = focused ? THREE.MathUtils.clamp(this.focusX, span / 2, this.w - span / 2) : this.w / 2;
+    // Zoomed in on a phone, sit a little further out to sea: more room to
+    // aim at ships, less forest below the map.
+    const tz = this.h / 2 + (focused ? -1 : 1.5);
     const halfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const base = Math.hypot(31, 23.5);
-    const fit = (this.w - 6) / 2 / (halfTan * aspect);
+    const fit = span / 2 / (halfTan * aspect);
     const dist = Math.max(base, fit);
     // Tilt from vertical: the classic angle, steeper as the view pulls back.
     const t = Math.min(1, (dist - base) / base);
@@ -146,6 +160,31 @@ export class WorldView {
     this.camera.position.set(cx, dist * Math.cos(tilt), tz + dist * Math.sin(tilt));
     this.controls.update();
     this.fitAspect = aspect;
+  }
+
+  // Frames the home keep (upright phones zoom in on it; see fitCamera).
+  focusHome(keep) {
+    this.focusX = keep ? keep.x + 1 : null;
+    if (this.camera.aspect < PORTRAIT_ASPECT) this.fitCamera();
+  }
+
+  // Keyboard pan: moves the view `right` and `forward` tiles relative to
+  // where the camera faces, scaled by zoom so a key press feels the same at
+  // any distance.
+  panBy(right, forward) {
+    const c = this.controls;
+    const cam = this.camera;
+    const fx = c.target.x - cam.position.x;
+    const fz = c.target.z - cam.position.z;
+    const len = Math.hypot(fx, fz) || 1;
+    const k = cam.position.distanceTo(c.target) / 40;
+    const dx = ((fx / len) * forward - (fz / len) * right) * k;
+    const dz = ((fz / len) * forward + (fx / len) * right) * k;
+    c.target.x += dx;
+    c.target.z += dz;
+    cam.position.x += dx;
+    cam.position.z += dz;
+    this.clampView();
   }
 
   // A two-finger step: the ground under the fingers' old midpoint `a` follows
@@ -211,6 +250,7 @@ export class WorldView {
 
     const cx = w / 2;
     const cz = h / 2;
+    this.focusX = null;
     this.fitCamera();
     this.env.apply(game.stage, cx, cz);
     // Build this era's ship models now, not mid-wave on first spawn.
@@ -830,6 +870,9 @@ export class WorldView {
     const gy = (x, z) => this.heightAt(x, z);
     for (const e of events) {
       switch (e.type) {
+        case 'homeChosen':
+          this.focusHome(this.game.keeps[e.keep]);
+          break;
         case 'impact':
           fx.impact(e, gy(e.x, e.y));
           if (e.owner === 'player' && (e.kind === 'mortar' || e.kind === 'missile')) this.shake = Math.max(this.shake, 0.25);

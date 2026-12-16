@@ -90,6 +90,7 @@ export class Game {
     this.sunk = 0;
     this.sappersKilled = 0;
     this.wavesSpawned = 0;
+    this.finalRounds = 0; // Mends since the last wave sailed
     this.armLeft = 0;
     this.armGranted = 0;
     this.firstArm = true;
@@ -154,13 +155,23 @@ export class Game {
     this.structVersion++;
   }
 
+  // A breach shows at once: the territory tint and the Mend preview follow
+  // the walls as they stand. Keeps and emplacements are still only judged at
+  // the end of Mend.
+  breakWall(i) {
+    this.setStructure(i, S.NONE);
+    this.recomputeClaim();
+  }
+
   recomputeClaim() {
     this.claimed = computeClaim(this.map, this.structures);
     this.claimVersion++;
   }
 
+  // Ships still in the fight: not sinking, and not an emptied barge or a ship
+  // sailing home.
   shipsAfloat() {
-    return this.ships.filter((s) => s.sinking === 0).length;
+    return this.ships.filter((s) => s.sinking === 0 && !s.leaving).length;
   }
 
   heldKeeps() {
@@ -487,7 +498,40 @@ export class Game {
     return true;
   }
 
+  // Once the last wave has sailed, gunships close on the keeps so a stage
+  // can't stall with the fleet idling out of the player's range.
+  closingIn() {
+    return this.wavesSpawned >= this.cfg.fleet.waves;
+  }
+
+  // Heading toward the nearest held keep, or null when the ship is already
+  // within striking distance of one.
+  closeInHeading(s) {
+    const spec = this.cfg.ships[s.type];
+    if (!spec.range) return null;
+    let best = null;
+    let bestD = Infinity;
+    for (const k of this.keeps) {
+      if (!k.held) continue;
+      const d = Math.hypot(k.x + 1 - s.x, k.y + 1 - s.y);
+      if (d < bestD) {
+        bestD = d;
+        best = k;
+      }
+    }
+    if (!best || bestD < spec.range * 0.75) return null;
+    const a = Math.round(Math.atan2(best.y + 1 - s.y, best.x + 1 - s.x) / (Math.PI / 4));
+    return HEADINGS[(a + 8) % 8];
+  }
+
   randomHeading(s) {
+    if (this.closingIn() && this.rng.chance(0.75)) {
+      const h = this.closeInHeading(s);
+      if (h) {
+        [s.hx, s.hy] = h;
+        return;
+      }
+    }
     // Ships drift toward the coast (down the map) more often than away.
     const weighted = HEADINGS.map((h) => [h, h[1] > 0.1 ? 3 : h[1] < -0.1 ? 1 : 2]);
     const [hx, hy] = this.rng.weighted(weighted);
@@ -497,7 +541,7 @@ export class Game {
 
   updateShips(dt) {
     for (const s of this.ships) {
-      if (s.sinking > 0) continue;
+      if (s.sinking > 0 || s.leaving) continue;
       if (s.type === 'barge' && !s.landed && s.target) {
         const tx = s.target.ax + 0.5;
         const ty = s.target.ay + 0.5;
@@ -589,6 +633,8 @@ export class Game {
   landSappers(ship) {
     ship.landed = true;
     ship.turnTimer = 0;
+    // An emptied barge has nothing left to do: it backs off and sails home.
+    this.withdraw(ship);
     const site = ship.target;
     const want = this.cfg.ships.barge.sappers;
     const seen = new Set([this.idx(site.x, site.y)]);
@@ -651,9 +697,12 @@ export class Game {
     const damage = p.damage ?? w.damage;
     const water = this.waterAt(p.x1, p.y1);
     this.emit('impact', { owner: 'player', kind: p.kind || this.era.id, x: p.x1, y: p.y1, water, splash: w.splash });
+    // Ships are hit within the splash plus half a hull; on touch screens a
+    // little more, since a fingertip can't aim as finely as a mouse.
+    const reach = w.splash + 0.45 + (this.cfg.touchPlay ? this.cfg.touch?.hitAssist || 0 : 0);
     for (const s of this.ships) {
       if (s.sinking > 0) continue;
-      if (Math.hypot(s.x - p.x1, s.y - p.y1) <= w.splash + 0.45) {
+      if (Math.hypot(s.x - p.x1, s.y - p.y1) <= reach) {
         s.hits = Math.min(s.maxHits, s.hits + damage);
         this.emit('shipHit', { id: s.id, x: s.x, y: s.y, damage });
         if (s.hits >= s.maxHits) this.sinkShip(s);
@@ -691,7 +740,7 @@ export class Game {
     const i = this.idx(tx, ty);
     const burnable = p.scorch && (this.map.terrain[i] === T.LAND || this.map.terrain[i] === T.SAND);
     if (this.structures[i] === S.WALL) {
-      this.setStructure(i, S.NONE);
+      this.breakWall(i);
       this.emit('wallBroken', { x: tx + 0.5, y: ty + 0.5 });
       if (burnable) this.burn(i, tx, ty);
     } else if (burnable && this.structures[i] === S.NONE) {
@@ -720,8 +769,68 @@ export class Game {
   }
 
   updateSinking(dt) {
-    for (const s of this.ships) if (s.sinking > 0) s.sinking += dt;
-    this.ships = this.ships.filter((s) => s.sinking === 0 || s.sinking < 2.5);
+    for (const s of this.ships) {
+      if (s.sinking > 0) s.sinking += dt;
+      else if (s.leaving) this.sailHome(s, dt);
+    }
+    this.ships = this.ships.filter((s) => (s.sinking === 0 || s.sinking < 2.5) && !(s.leaving && s.gone));
+  }
+
+  // Sends a ship off the map. It no longer fights or counts as afloat, but
+  // can still be sunk on its way out.
+  withdraw(s) {
+    if (s.leaving || s.sinking > 0) return;
+    s.leaving = true;
+    s.leaveTime = 0;
+    s.fireTimer = 99;
+  }
+
+  // A leaving ship heads for the top edge, steering round headlands; if it is
+  // boxed in for long it just slips away.
+  sailHome(s, dt) {
+    s.leaveTime += dt;
+    const step = Math.max(0.6, s.speed) * 1.4 * dt;
+    const tries = [6, 5, 7, 4, 0];
+    for (const h of tries) {
+      const [hx, hy] = HEADINGS[h];
+      const nx = s.x + hx * step;
+      const ny = s.y + hy * step;
+      if (ny < 0.8 || (this.waterAt(nx, ny) && this.waterAt(nx + hx * 0.75, ny + hy * 0.75))) {
+        s.x = nx;
+        s.y = ny;
+        s.hx = hx;
+        s.hy = hy;
+        break;
+      }
+    }
+    if (s.y < -1.5 || s.leaveTime > 12) s.gone = true;
+  }
+
+  // True when the ship's guns reach a held keep or an emplacement.
+  threatens(s) {
+    const spec = this.cfg.ships[s.type];
+    if (!spec.range) return false;
+    const reach = spec.range + 1;
+    if (this.keeps.some((k) => k.held && Math.hypot(k.x + 1 - s.x, k.y + 1 - s.y) <= reach)) return true;
+    return this.emplacements.some((e) => Math.hypot(e.x + 1 - s.x, e.y + 1 - s.y) <= reach);
+  }
+
+  // After the last wave, ships that can't reach the keeps turn for home, and
+  // after `fleet.finalRounds` rounds the rest follow, so a stage always ends.
+  withdrawFleet() {
+    const f = this.cfg.fleet;
+    if (this.wavesSpawned < f.waves) return;
+    this.finalRounds++;
+    const all = this.finalRounds >= (f.finalRounds ?? 2);
+    let n = 0;
+    for (const s of this.ships) {
+      if (s.sinking > 0 || s.leaving) continue;
+      if (all || (s.type !== 'flagship' && !this.threatens(s))) {
+        this.withdraw(s);
+        n++;
+      }
+    }
+    if (n) this.emit('fleetWithdraws', { count: n });
   }
 
   endSiege() {
@@ -828,7 +937,7 @@ export class Game {
         sp.digTimer -= dt;
         if (sp.digTimer <= 0) {
           if (this.structures[sp.digTarget] === S.WALL) {
-            this.setStructure(sp.digTarget, S.NONE);
+            this.breakWall(sp.digTarget);
             const x = sp.digTarget % this.w;
             this.emit('wallBroken', { x: x + 0.5, y: (sp.digTarget - x) / this.w + 0.5, by: 'sapper' });
           }
@@ -898,6 +1007,30 @@ export class Game {
     return out;
   }
 
+  // Why a stone can't go at (ox, oy), for the player; null if it can.
+  blockReason(cells, ox, oy) {
+    let why = "Can't build there";
+    for (const [cx, cy] of cells) {
+      const x = ox + cx;
+      const y = oy + cy;
+      if (!this.inBounds(x, y)) return why;
+      const i = this.idx(x, y);
+      if (this.scorch[i]) return 'Scorched ground: wait for it to cool';
+      if (this.sapperAt(x, y)) why = 'A sapper is in the way';
+      else if (this.map.terrain[i] !== T.LAND) why = 'Stone needs solid grass, not sand or rock';
+      else if (this.structures[i] !== S.NONE) why = 'Something is already built there';
+    }
+    return this.canPlacePiece(cells, ox, oy) ? null : why;
+  }
+
+  // Tries to drop the stone; a blocked drop says why (event 'dropBlocked').
+  tryDrop(ox, oy) {
+    if (!this.piece || this.phase !== PHASE.MEND || this.warning) return false;
+    if (this.dropPiece(ox, oy)) return true;
+    this.emit('dropBlocked', { why: this.blockReason(this.piece.cells, ox, oy) });
+    return false;
+  }
+
   dropPiece(ox, oy) {
     if (!this.piece || !this.canPlacePiece(this.piece.cells, ox, oy)) return false;
     const tiles = this.piece.cells.map(([cx, cy]) => [ox + cx, oy + cy]);
@@ -948,6 +1081,7 @@ export class Game {
     this.decayScorch();
 
     const f = this.cfg.fleet;
+    this.withdrawFleet();
     if (!this.stageWon && this.wavesSpawned >= f.waves && this.shipsAfloat() < f.winAfloatBelow) {
       this.stageWon = true;
     }
