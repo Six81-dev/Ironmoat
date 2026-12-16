@@ -2,9 +2,9 @@
 // the device, can be changed from the title screen, and is remembered.
 
 export const TIERS = {
-  low: { name: 'Low', texSize: 128, textures: true, shadows: 1024, softShadows: false, post: false, bloom: false, msaa: 0, pixelRatio: 1, particles: 500, debris: 60, waterSegs: 96 },
-  medium: { name: 'Medium', texSize: 256, textures: true, shadows: 2048, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 1.25, particles: 1400, debris: 160, waterSegs: 160 },
-  high: { name: 'High', texSize: 256, textures: true, shadows: 4096, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 2, particles: 2400, debris: 260, waterSegs: 220 },
+  low: { name: 'Low', texSize: 128, textures: true, shadows: 1024, softShadows: false, post: false, bloom: false, msaa: 0, pixelRatio: 1, particles: 500, debris: 60, waterSegs: 96, horizon: { step: 3, growth: 1.13, far: 420, trees: 0.4 } },
+  medium: { name: 'Medium', texSize: 256, textures: true, shadows: 2048, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 1.25, particles: 1400, debris: 160, waterSegs: 160, horizon: { step: 2, growth: 1.09, far: 420, trees: 0.7 } },
+  high: { name: 'High', texSize: 256, textures: true, shadows: 4096, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 2, particles: 2400, debris: 260, waterSegs: 220, horizon: { step: 2, growth: 1.07, far: 420, trees: 1 } },
 };
 
 const KEY = 'ironmoat.quality';

@@ -10,7 +10,7 @@ export const COLORS = {
   player: 0x2f63d0,
   playerLight: 0x6f9bff,
   enemy: 0xa8322a,
-  neutralRoof: 0x8a6a58,
+  neutralRoof: 0xa59a86, // keep pennants when the keep is not held
   rock: 0x85817a,
 };
 
@@ -27,14 +27,16 @@ export function woodTint(hex) {
 }
 
 export const MATS = {
-  stone: mat(0xffffff, { surface: 'stone' }),
-  stoneDark: mat(0xb8b2a8, { surface: 'stone' }),
+  // Weathered grey-ochre stone and dark, iron-strapped timber, matching the
+  // painted art (public/art).
+  stone: mat(0xd9d0bf, { surface: 'stone' }),
+  stoneDark: mat(0xaba393, { surface: 'stone' }),
   rock: mat(0xffffff, { surface: 'rock', roughness: 0.95 }),
-  wood: mat(0xffffff, { surface: 'wood' }),
-  woodDark: mat(0x9a8676, { surface: 'wood' }),
+  wood: mat(woodTint(0x7a5636), { surface: 'wood' }),
+  woodDark: mat(woodTint(0x553a28), { surface: 'wood' }),
   rope: mat(0xc9b083, { surface: 'cloth', scale: 4 }),
-  hull: mat(woodTint(0x6b4426), { surface: 'wood' }),
-  hullDark: mat(woodTint(0x4a2e18), { surface: 'wood' }),
+  hull: mat(woodTint(0x553520), { surface: 'wood' }),
+  hullDark: mat(woodTint(0x3a2414), { surface: 'wood' }),
   sailEnemy: mat(0xb8392e, { surface: 'cloth', side: THREE.DoubleSide, sheen: 0.6, sheenRoughness: 0.8, sheenColor: 0xffffff }),
   iron: mat(0x4a4a50, { surface: 'metal', metalness: 0.85, roughness: 0.5 }),
   skin: mat(0xd9a77c, { roughness: 0.7 }),
@@ -139,14 +141,20 @@ export function wallGeometry() {
 // Keep: 2x2 footprint, centred on the origin.
 export function makeKeep() {
   const g = new THREE.Group();
-  const roofMat = mat(COLORS.neutralRoof, { surface: 'shingle' });
+  // Pennants on the corner towers show who holds the keep (blue when held);
+  // the array is still called `roofs` for the view code.
+  const roofMat = mat(COLORS.neutralRoof, { surface: 'cloth', side: THREE.DoubleSide, scale: 3 });
   const flagMat = mat(0xe8e2d0, { surface: 'cloth', side: THREE.DoubleSide, scale: 3 });
   const bodyMat = clonePbr(MATS.stone);
   g.add(part(roundedBox(1.7, 1.25, 1.7, 0.05), bodyMat, 0, 0.38, 0));
-  const towerGeo = new THREE.CylinderGeometry(0.3, 0.35, 1.75, 14);
-  const capGeo = new THREE.CylinderGeometry(0.36, 0.33, 0.12, 14);
-  const roofGeo = new THREE.ConeGeometry(0.42, 0.6, 14);
-  const roofs = [];
+  // Square corner towers with a corbelled parapet and merlons, as in the art.
+  const towerGeo = roundedBox(0.62, 1.75, 0.62, 0.04);
+  const capGeo = roundedBox(0.74, 0.14, 0.74, 0.03);
+  const merlonGeo = roundedBox(0.17, 0.2, 0.17, 0.025);
+  const poleGeo = new THREE.CylinderGeometry(0.016, 0.02, 0.62, 6);
+  const pennantGeo = new THREE.BufferGeometry();
+  pennantGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.13, 0, 0, -0.13, 0, 0.46, 0, 0], 3));
+  pennantGeo.computeVertexNormals();
   const corners = [
     [-0.72, -0.72],
     [0.72, -0.72],
@@ -155,15 +163,27 @@ export function makeKeep() {
   ];
   for (const [x, z] of corners) {
     g.add(part(towerGeo, bodyMat, x, 0.62, z));
-    g.add(part(capGeo, bodyMat, x, 1.52, z));
-    const r = part(roofGeo, roofMat, x, 1.88, z);
-    roofs.push(r);
-    g.add(r);
+    g.add(part(capGeo, bodyMat, x, 1.5, z));
+    for (const [mx, mz] of [
+      [-0.25, -0.25],
+      [0.25, -0.25],
+      [-0.25, 0.25],
+      [0.25, 0.25],
+      [0, -0.25],
+      [0, 0.25],
+      [-0.25, 0],
+      [0.25, 0],
+    ])
+      g.add(part(merlonGeo, bodyMat, x + mx, 1.66, z + mz));
+    g.add(part(poleGeo, MATS.woodDark, x, 1.85, z));
+    const pen = part(pennantGeo, roofMat, x + 0.01, 2.04, z);
+    pen.rotation.y = Math.atan2(z, -x) * 0.25 - 0.3;
+    g.add(pen);
     // Arrow slits facing outward.
     const sx = Math.sign(x);
     const sz = Math.sign(z);
-    g.add(boxPart(0.04, 0.2, 0.06, MATS.slit, x + sx * 0.31, 1.0, z));
-    g.add(boxPart(0.06, 0.2, 0.04, MATS.slit, x, 1.0, z + sz * 0.31));
+    g.add(boxPart(0.04, 0.2, 0.06, MATS.slit, x + sx * 0.32, 1.0, z));
+    g.add(boxPart(0.06, 0.2, 0.04, MATS.slit, x, 1.0, z + sz * 0.32));
   }
   // Curtain-wall merlons around the roof of the main block.
   for (let k = 0; k < 4; k++) {
@@ -234,6 +254,9 @@ export function makeCatapult() {
   for (const z of [-0.36, 0.36]) {
     turret.add(boxPart(1.4, 0.13, 0.13, MATS.wood, 0, 0.2, z));
     turret.add(boxPart(0.13, 0.62, 0.13, MATS.wood, 0.15, 0.55, z));
+    // Iron straps at the joints.
+    for (const y of [0.3, 0.78]) turret.add(boxPart(0.16, 0.045, 0.16, MATS.iron, 0.15, y, z));
+    for (const x of [-0.6, 0.6]) turret.add(boxPart(0.16, 0.16, 0.045, MATS.iron, x, 0.2, z));
     const brace = boxPart(0.09, 0.5, 0.09, MATS.wood, 0.38, 0.45, z);
     brace.rotation.z = 0.6;
     turret.add(brace);

@@ -4,22 +4,51 @@ import { makeNoise2D, fbm } from '../noise.js';
 import { makeRng } from '../rng.js';
 import { textureSet } from './materials.js';
 import { quality } from './quality.js';
+import { ringGrid } from './ringgrid.js';
 
 // The ground is one continuous height field: flat buildable land, sloping
-// beaches, rocky outcrops and a seabed that deepens away from shore. It runs
-// past the edges of the play area so the coast reaches the horizon.
+// beaches, rocky outcrops and a seabed that deepens away from shore. Past the
+// play area the coast carries on along both sides, the land rises through
+// wooded hills into ridges and cliffs, and the seabed keeps deepening, so the
+// board sits in a valley that opens onto the sea.
 
 export const WATER_Y = -0.3;
 export const MARGIN = 26;
 const RES = 2; // vertices per tile
 
+// Hills start this many tiles outside the play area.
+const HILL_START = 3;
+
 // Height of the field at tile-space point (x, z), where tile (i, j) spans
 // [i, i + 1] x [j, j + 1]. Pure so it can be tested and used by game views.
 export function makeHeightField(map, w, h, seed = 1) {
+  const noise = makeNoise2D(makeRng(seed ^ 0x51ed));
+  const hillNoise = makeNoise2D(makeRng(seed ^ 0x2b7d));
+
+  // Where the sea meets the land in the first and last columns; the coast
+  // carries on from there past each side, wandering further the further out.
+  const edgeCoast = (col) => {
+    let y = 0;
+    while (y < h && map.terrain[y * w + col] === T.WATER) y++;
+    return y;
+  };
+  const leftCoast = edgeCoast(0);
+  const rightCoast = edgeCoast(w - 1);
+  const coastAt = (x) => {
+    const out = x < 0 ? -x : x - (w - 1);
+    const base = x < 0 ? leftCoast : rightCoast;
+    const k = Math.min(1, out / 30);
+    return base + fbm(hillNoise, x * 0.035, 3.7, 3) * 16 * k * k;
+  };
+
   const terrainAt = (x, y) => {
-    const cx = Math.min(w - 1, Math.max(0, x));
-    const cy = Math.min(h - 1, Math.max(0, y));
-    return map.terrain[cy * w + cx];
+    if (x >= 0 && x < w) {
+      const cy = Math.min(h - 1, Math.max(0, y));
+      return map.terrain[cy * w + x];
+    }
+    const c = coastAt(x);
+    if (y < c) return T.WATER;
+    return y < c + 1 ? T.SAND : T.LAND;
   };
 
   // Distance from each water tile to the nearest dry tile, for seabed depth.
@@ -51,14 +80,37 @@ export function makeHeightField(map, w, h, seed = 1) {
       }
     }
   }
+  // Beyond the padded grid, distance to shore is measured straight up the
+  // coast line (or to the board's sea edge), which is plenty for open sea.
+  const seaDist = (tx, ty) => {
+    const px = tx + MARGIN;
+    const py = ty + MARGIN;
+    if (px >= 0 && py >= 0 && px < pw && py < ph) return dist[py * pw + px];
+    if (tx >= 0 && tx < w) return Math.max(0, -ty) + 8;
+    return Math.max(1, coastAt(tx) - ty);
+  };
 
-  const noise = makeNoise2D(makeRng(seed ^ 0x51ed));
+  // Extra height for land outside the play area: rolling wooded hills close
+  // in, rising gently into ridges, with mountains only past where the camera
+  // can go so they never block the view of the board.
+  const lift = (x, z) => {
+    const ex = Math.max(0, -x, x - w);
+    const ez = Math.max(0, z - h);
+    const e = Math.hypot(ex, ez) - HILL_START;
+    if (e <= 0) return 0;
+    const roll = smooth(0, 12, e) * (1.1 + fbm(hillNoise, x * 0.07, z * 0.07, 3) * 1.3);
+    const ridge = 1 - Math.abs(fbm(hillNoise, x * 0.022 + 11, z * 0.022 - 5, 4));
+    const rise = smooth(6, 30, e) * Math.min(e, 110) * 0.28 * (0.35 + ridge * 0.85);
+    const mount = smooth(55, 130, e) * (8 + ridge * ridge * 38);
+    return roll + rise + mount + fbm(noise, x * 0.05, z * 0.05, 3) * smooth(20, 60, e) * 3;
+  };
+
   const target = (tx, ty) => {
     const t = terrainAt(tx, ty);
     if (t === T.LAND) return 0;
     if (t === T.ROCK) return 0.08;
     if (t === T.SAND) return -0.14;
-    const d = dist[(Math.min(ph - 1, Math.max(0, ty + MARGIN))) * pw + Math.min(pw - 1, Math.max(0, tx + MARGIN))];
+    const d = seaDist(tx, ty);
     return -0.5 - Math.min(d - 1, 7) * 0.16;
   };
 
@@ -103,6 +155,12 @@ export function makeHeightField(map, w, h, seed = 1) {
     } else {
       hgt += n1 * 0.12 + n2 * 0.03;
     }
+    // Hills and cliffs beyond the board, only where the ground is dry, so
+    // the coast drops steeply into the sea.
+    const dry = (land + sandW * 0.3 + rock) / wsum;
+    const up = dry > 0 ? lift(x, z) * smooth(0.25, 0.75, dry) : 0;
+    hgt += up;
+    out.lift = up;
     out.height = hgt;
     out.wGrass = land / wsum;
     out.wSand = sandW / wsum;
@@ -112,7 +170,12 @@ export function makeHeightField(map, w, h, seed = 1) {
     return out;
   };
 
-  return { sample, heightAt: (x, z) => sample(x, z).height, terrainAt };
+  return { sample, heightAt: (x, z) => sample(x, z).height, terrainAt, lift };
+}
+
+function smooth(a, b, x) {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
 }
 
 const TERRAIN_VERT_PARS = /* glsl */ `
@@ -209,6 +272,39 @@ const TERRAIN_NORMAL = /* glsl */ `
 }
 `;
 
+// Lifts a flat grid onto the height field and paints its texture weights:
+// grass, sand, rock (outcrops, plus steep hillsides and cliffs) and dirt.
+function shapeGround(geo, field, sink = 0) {
+  const pos = geo.attributes.position;
+  const splat = new Float32Array(pos.count * 4);
+  const lifted = new Float32Array(pos.count);
+  const s = {};
+  for (let i = 0; i < pos.count; i++) {
+    field.sample(pos.getX(i), pos.getZ(i), s);
+    pos.setY(i, s.height - sink);
+    lifted[i] = s.lift;
+    const dirtPatch = Math.max(0, s.noise - 0.15) * 2.2 * s.wGrass;
+    splat[i * 4] = Math.max(0, s.wGrass - dirtPatch);
+    splat[i * 4 + 1] = s.wSand + s.wSea;
+    splat[i * 4 + 2] = s.wRock;
+    splat[i * 4 + 3] = dirtPatch + s.wRock * 0.6 + s.wSea * 0.3;
+  }
+  geo.computeVertexNormals();
+  // Steep ground outside the board turns to bare rock, and high ground to
+  // scree, so hills read as cliffs and ridges rather than green walls.
+  const nrm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    if (lifted[i] <= 0) continue;
+    const steep = smooth(0.82, 0.55, nrm.getY(i));
+    const high = smooth(10, 24, lifted[i]);
+    const r = Math.max(steep, high * 0.8);
+    splat[i * 4] *= 1 - r;
+    splat[i * 4 + 2] = Math.max(splat[i * 4 + 2], r);
+    splat[i * 4 + 3] += r * 0.25;
+  }
+  geo.setAttribute('splat', new THREE.BufferAttribute(splat, 4));
+}
+
 // Builds the ground mesh and the per-tile data texture for a game.
 export function buildTerrain(game, field) {
   const { w, h } = game;
@@ -217,23 +313,8 @@ export function buildTerrain(game, field) {
   const geo = new THREE.PlaneGeometry(W, H, W * RES, H * RES);
   geo.rotateX(-Math.PI / 2);
   geo.translate(w / 2, 0, h / 2);
+  shapeGround(geo, field);
   const pos = geo.attributes.position;
-  const splat = new Float32Array(pos.count * 4);
-  const s = {};
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
-    field.sample(x, z, s);
-    pos.setY(i, s.height);
-    const slope = 0;
-    const dirtPatch = Math.max(0, s.noise - 0.15) * 2.2 * s.wGrass;
-    splat[i * 4] = Math.max(0, s.wGrass - dirtPatch) * (1 - slope);
-    splat[i * 4 + 1] = s.wSand + s.wSea;
-    splat[i * 4 + 2] = s.wRock;
-    splat[i * 4 + 3] = dirtPatch + s.wRock * 0.6 + s.wSea * 0.3;
-  }
-  geo.setAttribute('splat', new THREE.BufferAttribute(splat, 4));
-  geo.computeVertexNormals();
 
   const tileData = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) tileData[i * 4 + 1] = game.map.terrain[i] === T.LAND ? 255 : 0;
@@ -275,6 +356,26 @@ export function buildTerrain(game, field) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true;
 
+  // The land and seabed beyond, out to the horizon: one coarse ring that
+  // tucks a little under the detailed ground and is pushed behind it in
+  // depth where the two overlap. It casts no shadows.
+  const hz = quality().horizon;
+  const OVERLAP = 2;
+  const farGeo = ringGrid(
+    { x0: -MARGIN + OVERLAP, z0: -MARGIN + OVERLAP, x1: w + MARGIN - OVERLAP, z1: h + MARGIN - OVERLAP },
+    { step: hz.step, growth: hz.growth, far: hz.far + OVERLAP, firstStep: hz.step },
+  );
+  shapeGround(farGeo, field, 0.06);
+  const farMat = mat.clone();
+  farMat.onBeforeCompile = mat.onBeforeCompile;
+  farMat.customProgramCacheKey = mat.customProgramCacheKey;
+  farMat.polygonOffset = true;
+  farMat.polygonOffsetFactor = 2;
+  farMat.polygonOffsetUnits = 4;
+  const farMesh = new THREE.Mesh(farGeo, farMat);
+  farMesh.receiveShadow = true;
+  farMesh.frustumCulled = false;
+
   // Depth below the waterline, for the water shader (foam, color, opacity).
   const DW = W * 2;
   const DH = H * 2;
@@ -314,6 +415,7 @@ export function buildTerrain(game, field) {
 
   return {
     mesh,
+    farMesh,
     heightAt,
     tileData,
     tTiles,

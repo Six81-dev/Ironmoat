@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WATER_Y } from './terrain.js';
+import { ringGrid } from './ringgrid.js';
 
 // Stylized PBR sea: layered moving waves, color that deepens with depth,
 // shoreline foam, wakes behind ships and ripples where shots land. Built on
@@ -34,10 +35,15 @@ vec3 waveField(vec2 p) {
 const VERT_PARS = /* glsl */ `
 ${WAVES}
 varying vec3 vWaterP;
+uniform vec4 depthBounds;
 `;
 
 const VERT_NORMAL = /* glsl */ `
-vec3 wf = waveField((modelMatrix * vec4(position, 1.0)).xz);
+vec2 wp = (modelMatrix * vec4(position, 1.0)).xz;
+vec3 wf = waveField(wp);
+// Waves calm toward the horizon, where the sea mesh is too coarse for them.
+vec2 wOut = max(abs(wp - depthBounds.xy - depthBounds.zw * 0.5) - depthBounds.zw * 0.5, 0.0);
+wf *= 1.0 - smoothstep(20.0, 90.0, length(wOut));
 vec3 objectNormal = normalize(vec3(-wf.y, 1.0, -wf.z));
 #ifdef USE_TANGENT
   vec3 objectTangent = vec3(1.0, 0.0, 0.0);
@@ -74,6 +80,9 @@ const FRAG_ALBEDO = /* glsl */ `
 {
   vec2 duv = (vWaterP.xz - depthBounds.xy) / depthBounds.zw;
   waterDepth = texture2D(tDepth, duv).r * 2.5 - 0.5;
+  // Past the depth map the sea is open and deep.
+  vec2 dOut = max(max(-duv, duv - 1.0), 0.0);
+  waterDepth = mix(waterDepth, 2.0, step(1e-4, dOut.x + dOut.y));
   float n = wNoise(vWaterP.xz * 2.3 + vec2(uTime * 0.3, uTime * 0.2)) * 0.6 + wNoise(vWaterP.xz * 6.0 - uTime * 0.4) * 0.4;
   // Shoreline foam with lapping bands.
   float shore = 1.0 - smoothstep(0.0, 0.16 + n * 0.1, waterDepth);
@@ -163,9 +172,21 @@ export function buildWater(bounds, depthTex, segs) {
   mesh.position.set(x0 + W / 2, WATER_Y, z0 + H / 2);
   mesh.receiveShadow = true;
   mesh.renderOrder = 1;
+
+  // Open sea out to the horizon around the detailed patch, sharing its
+  // material so the two meet without a seam.
+  const half = { x: (W + 60) / 2, z: (H + 60) / 2 };
+  const cx = x0 + W / 2;
+  const cz = z0 + H / 2;
+  const farGeo = ringGrid({ x0: cx - half.x, z0: cz - half.z, x1: cx + half.x, z1: cz + half.z }, { step: 4, growth: 1.14, far: 900 });
+  farGeo.translate(0, WATER_Y, 0);
+  const farMesh = new THREE.Mesh(farGeo, mat);
+  farMesh.frustumCulled = false;
+  farMesh.renderOrder = 1;
   let rippleNext = 0;
   return {
     mesh,
+    farMesh,
     uniforms,
     setEra(stage) {
       // Later eras: murkier, greyer water.
