@@ -10,7 +10,8 @@ export function eraFor(stage, cfg = CONFIG) {
 // Builds the config one stage plays with: the base numbers scaled by that
 // stage's era. Scaling is relative where it can be, so a test config that
 // silences ships or barges stays silent in every era.
-export function stageConfig(base, stage, { retry = false } = {}) {
+// `touch` adds the touch-screen Mend bonus.
+export function stageConfig(base, stage, { retry = false, touch = false } = {}) {
   const cfg = structuredClone(base);
   const era = eraFor(stage, base);
   const n = stage - 1;
@@ -20,6 +21,8 @@ export function stageConfig(base, stage, { retry = false } = {}) {
   cfg.weapon = cfg.weapons[era.id];
 
   cfg.timers.mend = Math.max(5, base.timers.mend - era.mendCut);
+  if (touch && base.touch) cfg.timers.mend += base.touch.mendBonus;
+  cfg.touchPlay = touch;
 
   const f = cfg.fleet;
   f.quota = base.fleet.quota + base.campaign.quotaStep * n;

@@ -75,3 +75,53 @@ button.secondary { font-size: 16px; color: var(--ink); border-color: rgba(243, 2
 .quality-row { margin-top: 10px; display: flex; gap: 6px; align-items: center; justify-content: center; }
 .quality-row button { margin: 0; font-size: 12px; padding: 3px 10px; letter-spacing: 0.02em; }
 .quality-row button.sel { background: linear-gradient(#5a4a20, #3a3018); color: #fff3c4; }
+
+/* ---- touch screens --------------------------------------------------- */
+.touch-only { display: none !important; }
+body.touch .touch-only { display: revert !important; }
+body.touch .mouse-only { display: none !important; }
+body.touch .touch-only.portrait-only { display: none !important; }
+@media (orientation: portrait) { body.touch .touch-only.portrait-only { display: block !important; } }
+body.touch #app canvas { touch-action: none; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+body.touch .touch-buttons { display: block !important; }
+.touch-buttons button { position: fixed; pointer-events: auto; margin: 0; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.touch-buttons .round { width: 76px; height: 76px; padding: 0; border-radius: 50%; font-size: 40px; line-height: 1; background: rgba(28, 25, 34, 0.85); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+.touch-buttons .round:active, .touch-buttons .pill:active { background: linear-gradient(#5a4a20, #3a3018); }
+#touch-mend { right: calc(16px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); }
+#touch-arm { right: calc(16px + env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); padding: 14px 30px; font-size: 20px; border-radius: 30px; background: rgba(28, 25, 34, 0.85); }
+.touch-buttons .small-round { width: 48px; height: 48px; font-size: 16px; font-weight: bold; letter-spacing: 0; left: calc(12px + env(safe-area-inset-left)); bottom: calc(14px + env(safe-area-inset-bottom)); }
+body.touch .controls-hint { left: calc(14px + env(safe-area-inset-left)); bottom: calc(72px + env(safe-area-inset-bottom)); }
+body.touch #pieces { pointer-events: auto; top: auto; right: calc(104px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom)); flex-direction: row; }
+body.touch #pieces canvas { width: 60px; height: 60px; }
+body.touch #piece-current { cursor: pointer; }
+body.touch #toasts { bottom: 110px; }
+body.touch #pause-screen { cursor: pointer; }
+
+/* Small screens: a compact HUD. */
+@media (max-width: 760px), (max-height: 520px) {
+  .bar { margin: 6px; padding: 6px 10px; gap: 10px; flex-wrap: wrap; }
+  .phase-box { min-width: 0; }
+  .era { font-size: 9px; }
+  #phase-name { font-size: 20px; }
+  #phase-hint { font-size: 11px; }
+  #timer-text { font-size: 10px; top: -2px; }
+  .stats { gap: 8px; }
+  .stats div { min-width: 0; }
+  .stats span { font-size: 9px; }
+  .stats b { font-size: 14px; }
+  #stat-extra { margin: 0 6px; font-size: 11px; padding: 3px 8px; }
+  #banner-title { font-size: 40px; }
+  #banner-sub { font-size: 15px; }
+  .card { padding: 16px 18px; max-height: calc(100% - 16px); overflow-y: auto; }
+  .card h1 { font-size: 34px; }
+  .how { font-size: 13px; }
+  .controls-hint { font-size: 11px; }
+}
+/* Narrow portrait: timer and hint get their own row under the phase and stats. */
+@media (max-width: 600px) {
+  .timer-box { order: 3; flex-basis: 100%; }
+  .stats { flex: 1; justify-content: flex-end; }
+  #banner { top: 38%; width: 92%; }
+}

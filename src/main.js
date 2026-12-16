@@ -5,6 +5,7 @@ import { Input } from './input.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
 import { TIERS, qualityId, setQuality } from './render/quality.js';
+import { isTouchDevice } from './touch.js';
 
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
@@ -32,12 +33,37 @@ for (const [id, tier] of Object.entries(TIERS)) {
 }
 const ui = new UI();
 let paused = false;
-const input = new Input(view, {
-  onPause: () => {
-    if (game.phase === PHASE.OVER) return;
-    paused = !paused;
-    ui.setPaused(paused);
-  },
+const togglePause = () => {
+  if (game.phase === PHASE.OVER) return;
+  paused = !paused;
+  ui.setPaused(paused);
+};
+const input = new Input(view, { onPause: togglePause });
+
+// Phones and tablets: finger hints and on-screen buttons, and a longer Mend
+// (CONFIG.touch.mendBonus). ?touch forces this on a desktop for testing.
+const touch = isTouchDevice() || params.has('touch');
+document.body.classList.toggle('touch', touch);
+ui.touch = touch;
+const tapButton = (id, fn) => {
+  const el = document.getElementById(id);
+  // pointerdown fires sooner than click on phones; stop it reaching the map.
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    fn();
+  });
+};
+tapButton('touch-mend', () => input.rotate());
+tapButton('piece-current', () => input.rotate());
+tapButton('touch-arm', () => {
+  if (input.enabled && game.phase === PHASE.ARM && !game.warning) game.endArm();
+});
+tapButton('touch-pause', () => {
+  if (input.enabled) togglePause();
+});
+document.getElementById('pause-screen').addEventListener('click', () => {
+  if (paused) togglePause();
 });
 
 let game;
@@ -51,13 +77,13 @@ function startStage({ stage, score, retry = false, seed }) {
   campaign.stage = stage;
   campaign.startScore = score;
   campaign.seed = seed;
-  game = new Game({ seed, stage, score, retry });
+  game = new Game({ seed, stage, score, retry, touch });
   overShown = false;
   paused = false;
   view.setGame(game);
   input.setGame(game);
   ui.setStage(game);
-  if (params.has('debug')) window.ironmoat = { game, view, campaign };
+  if (params.has('debug')) window.ironmoat = { game, view, campaign, input };
   input.enabled = true;
   const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · choose your home keep`;
   ui.banner(eraTitle(game.era), sub, 3);
