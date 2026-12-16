@@ -19,6 +19,8 @@ export const CONFIG = {
     keepMin: 5,
     ringMargin: 2, // land tiles between a keep and its starter wall
     keepSpacing: 7,
+    shoreClearance: 3, // min buildable land tiles outside every starter wall
+    openSeaRows: 5, // rows at the top that always stay sea for ships
     bonusPlots: 2,
     rockOutcrops: 4,
     coastRow: 12, // average row of the shoreline (sea is at the top, row 0)
