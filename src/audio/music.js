@@ -11,10 +11,9 @@ import { Recorded } from './recorded.js';
 //   modern            synth bass, arpeggiator, pad, kick/snare/hats
 // Mood and era changes land on the next bar line so the music never lurches.
 //
-// Recorded loops (recorded.js) take over whenever one is loaded for the
-// mood and era; this score then fades out and stops scheduling notes, and
-// fades back in if a recording isn't there (the missile era, a slow
-// network, or a failed file).
+// Recorded loops (recorded.js) are the real score. This generated one only
+// plays when recordings can't be loaded at all; while a recording is still
+// downloading the music is simply quiet.
 
 const ROOT = 50; // D3
 const SCALE = [0, 2, 3, 5, 7, 8, 10]; // D natural minor
@@ -54,7 +53,9 @@ export class Music {
     this.motif = null;
     this.rec = new Recorded(engine, opts);
     this.procBus = null;
-    this.procOn = true;
+    // The generated score only plays when recordings can't load at all
+    // (no fetch, or the browser's data saver is on).
+    this.procOn = !this.rec.enabled;
     this.quietAt = 0; // when the fade-out of this score finishes
   }
 
@@ -75,7 +76,8 @@ export class Music {
     const e = this.e;
     if (!e.running) return;
     const now = e.ctx.currentTime;
-    this.setProc(!this.rec.update(this.want, this.wantEra));
+    this.rec.update(this.want, this.wantEra);
+    this.setProc(!this.rec.enabled);
     const audible = this.procOn || now < this.quietAt;
     if (this.nextTime < now - 0.25) this.nextTime = now + 0.05; // fell behind (tab hidden, first start)
     while (this.nextTime < now + 0.2) {
@@ -104,8 +106,10 @@ export class Music {
   bus() {
     if (!this.procBus || this.procBus.context !== this.e.ctx) {
       this.procBus = this.e.ctx.createGain();
+      this.procBus.gain.value = this.procOn ? 1 : 0;
       this.procBus.connect(this.e.duck);
       this.procVerb = this.e.ctx.createGain();
+      this.procVerb.gain.value = this.procOn ? 1 : 0;
       this.procVerb.connect(this.e.musicVerb);
     }
     return this.procBus;

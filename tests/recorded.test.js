@@ -40,11 +40,11 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 const flush = async () => { for (let i = 0; i < 80; i++) await settle(); };
 
 describe('recorded track list', () => {
-  it('has a loop for every era and phase except the missile era', () => {
+  it('has a loop for every era and phase; the missile era borrows field artillery', () => {
     for (const era of ['catapult', 'trebuchet', 'cannon', 'mortar', 'artillery']) {
       for (const mood of ['calm', 'build', 'siege', 'mend']) expect(trackFor(mood, era)).toMatch(new RegExp(`^${era}-`));
-      expect(trackFor('siege', 'missile')).toBeNull();
     }
+    expect(trackFor('siege', 'missile')).toBe('artillery-siege');
     expect(trackFor('title', 'missile')).toBe('title');
     expect(trackFor('off', 'cannon')).toBeNull();
   });
@@ -64,7 +64,8 @@ describe('recorded track list', () => {
     expect(f.slice(0, 2)).toEqual(['cannon-siege', 'cannon-mend']);
     expect(new Set(f).size).toBe(f.length);
     expect(f).toContain('sting-victory');
-    expect(eraFiles('missile', null)).toEqual(STINGS);
+    expect(eraFiles('missile', null)).toEqual([...['muster', 'arm', 'siege', 'mend'].map((p) => `artillery-${p}`), ...STINGS]);
+    expect(eraFiles('cannon', 'cannon-siege').at(-1)).toBe('mortar-muster');
   });
 
   it('finds the next bar line', () => {
@@ -97,7 +98,7 @@ describe('recorded playback', () => {
     expect(e.started.at(-1).when).toBeGreaterThanOrEqual(10);
   });
 
-  it('hands back to the generated score for the missile era and on failure', async () => {
+  it('plays field artillery in the missile era, and nothing when a file fails', async () => {
     const e = fakeEngine();
     const r = new Recorded(e, { fetchFn: async () => ({ ok: false }), enabled: true });
     r.update('siege', 'cannon');
@@ -106,7 +107,10 @@ describe('recorded playback', () => {
     const ok = new Recorded(e, { fetchFn: okFetch([]), enabled: true });
     ok.update('siege', 'missile');
     await flush();
-    expect(ok.update('siege', 'missile')).toBe(false);
+    ok.update('siege', 'missile');
+    await flush();
+    expect(ok.update('siege', 'missile')).toBe(true);
+    expect(ok.cur.name).toBe('artillery-siege');
   });
 
   it('plays stings once loaded and falls back before that', async () => {
@@ -133,5 +137,14 @@ describe('recorded playback', () => {
       await flush();
     }
     expect([...r.decoded.keys()].filter((n) => LOOPS[n]).length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('generated score', () => {
+  it('stays silent whenever recordings can load', async () => {
+    const { Music } = await import('../src/audio/music.js');
+    const e = fakeEngine();
+    expect(new Music(e, { fetchFn: okFetch([]), enabled: true }).procOn).toBe(false);
+    expect(new Music(e, { enabled: false }).procOn).toBe(true);
   });
 });
