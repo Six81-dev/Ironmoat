@@ -9,6 +9,7 @@ const quietCfg = () => {
   cfg.ships.skiff.fireMax = 999;
   cfg.ships.skiff.firstShot = [999, 999];
   cfg.fleet.bargeChance = 0;
+  cfg.timers.warning = 0; // most tests skip the heads-up pause; it has its own tests
   return cfg;
 };
 
@@ -180,5 +181,64 @@ describe('Game core loop', () => {
     g.phaseTime = 100;
     run(g, 8);
     expect(walls()).toBeLessThan(before);
+  });
+});
+
+describe('Phase warning pause', () => {
+  const warnCfg = (secs = 3) => {
+    const cfg = quietCfg();
+    cfg.timers.warning = secs;
+    return cfg;
+  };
+
+  it('freezes the game and blocks actions before each timed phase', () => {
+    const g = new Game({ seed: 12, cfg: warnCfg() });
+    startOnHome(g);
+    expect(g.phase).toBe(PHASE.ARM);
+    expect(g.warning).toBe(true);
+    const ev = g.drainEvents();
+    expect(ev.find((e) => e.type === 'phase')).toMatchObject({ phase: PHASE.ARM, warning: 3 });
+    expect(ev.some((e) => e.type === 'phaseStart')).toBe(false);
+    // Nothing can be placed, and Enter can't skip ahead, while the warning runs.
+    placeAll(g);
+    expect(g.emplacements.length).toBe(0);
+    g.endArm();
+    expect(g.phase).toBe(PHASE.ARM);
+    run(g, 2.5);
+    expect(g.warning).toBe(true);
+    expect(g.phaseTime).toBe(g.phaseLength); // phase clock hasn't started
+    run(g, 0.6);
+    expect(g.warning).toBe(false);
+    expect(g.drainEvents().some((e) => e.type === 'phaseStart' && e.phase === PHASE.ARM)).toBe(true);
+    placeAll(g);
+    expect(g.emplacements.length).toBe(3);
+  });
+
+  it('pauses before Siege, Mend and the next Arm', () => {
+    const g = new Game({ seed: 12, cfg: warnCfg(2) });
+    startOnHome(g);
+    run(g, 2.1);
+    placeAll(g);
+    run(g, 1);
+    expect(g.phase).toBe(PHASE.SIEGE);
+    expect(g.warning).toBe(true);
+    const ships = g.ships.map((s) => [s.x, s.y]);
+    run(g, 1.5);
+    expect(g.ships.map((s) => [s.x, s.y])).toEqual(ships); // fleet holds still
+    expect(g.fire(g.ships[0].x, g.ships[0].y)).toBe(false);
+    run(g, 0.6 + g.cfg.timers.siege + 0.2);
+    expect(g.phase).toBe(PHASE.MEND);
+    expect(g.warning).toBe(true);
+    expect(g.canPlacePiece(g.piece.cells, 0, 0)).toBe(false);
+    run(g, 2.1 + g.cfg.timers.mend + 0.2);
+    expect(g.phase).toBe(PHASE.ARM);
+    expect(g.warning).toBe(true);
+  });
+
+  it('can be turned off with a zero warning', () => {
+    const g = new Game({ seed: 12, cfg: warnCfg(0) });
+    startOnHome(g);
+    expect(g.warning).toBe(false);
+    expect(g.drainEvents().some((e) => e.type === 'phaseStart')).toBe(true);
   });
 });

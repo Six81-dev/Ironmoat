@@ -35,6 +35,23 @@ function phaseInfo(phase, era) {
   }
 }
 
+// Banner text for the start of a timed phase: `name` for the countdown,
+// `go` once it begins, and a one-line `sub` saying what to do.
+function phaseBanner(phase, game) {
+  switch (phase) {
+    case PHASE.ARM: {
+      const what = game.armLeft === 1 ? game.era.weapon.toLowerCase() : game.era.plural.toLowerCase();
+      return { name: 'Arm', go: 'Arm', sub: `${game.armLeft} ${what} to place` };
+    }
+    case PHASE.SIEGE:
+      return { name: 'Siege', go: 'Siege!', sub: 'Fire on the fleet' };
+    case PHASE.MEND:
+      return { name: 'Mend', go: 'Mend', sub: 'Close the breaches' };
+    default:
+      return null;
+  }
+}
+
 export function eraTitle(era) {
   return `Era ${era.numeral} · ${era.age} · ${era.plural}`;
 }
@@ -164,13 +181,21 @@ export class UI {
   handleEvents(events, game) {
     for (const e of events) {
       switch (e.type) {
-        case 'phase':
-          if (e.phase === PHASE.ARM) {
-            const what = game.armLeft === 1 ? game.era.weapon.toLowerCase() : game.era.plural.toLowerCase();
-            this.banner('Arm', `${game.armLeft} ${what} to place`, 1.6);
-          } else if (e.phase === PHASE.SIEGE) this.banner('Siege!', 'Fire on the fleet', 1.6);
-          else if (e.phase === PHASE.MEND) this.banner('Mend', 'Close the breaches', 1.6);
+        case 'phase': {
+          // Heads-up: name the coming phase and count down while the game is frozen.
+          const b = phaseBanner(e.phase, game);
+          if (b && e.warning > 0) {
+            this.banner(`${b.name} in ${Math.ceil(e.warning)}`, b.sub, e.warning + 0.2);
+            this.warnShown = Math.ceil(e.warning);
+          }
           break;
+        }
+        case 'phaseStart': {
+          const b = phaseBanner(e.phase, game);
+          if (b) this.banner(b.go, b.sub, 1.2);
+          this.warnShown = 0;
+          break;
+        }
         case 'homeChosen':
           this.toast('Home keep chosen. Walls raised.');
           break;
@@ -217,6 +242,13 @@ export class UI {
   }
 
   update(game, dt) {
+    if (game.warning && this.warnShown) {
+      const n = Math.ceil(game.warnLeft);
+      if (n !== this.warnShown) {
+        this.warnShown = n;
+        this.el.bannerTitle.textContent = `${phaseBanner(game.phase, game).name} in ${n}`;
+      }
+    }
     const info = phaseInfo(game.phase, game.era);
     this.el.phase.textContent = info.name;
     this.el.hint.textContent = info.hint;

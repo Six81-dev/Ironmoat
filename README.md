@@ -98,6 +98,10 @@ and fewer keeps (6 down to 4).
 3. **Siege** (25 s). Aim and click to fire. Each click fires the next loaded weapon in range. A weapon reloads when its shot lands, and shots arc, so lead moving ships (guided missiles are the exception). Skiffs knock holes in your walls. Troop barges land sappers on diagonal stretches of shore.
 4. **Mend** (20 s). Lay stone pieces (1 to 5 tiles) to close breaches and enclose more keeps. A gold outline shows what a drop would enclose. The current and next piece are shown on the right.
 
+Before Arm, Siege and Mend begin, the game freezes for a short heads-up
+(3 s, `timers.warning` in `src/config.js`; 0 turns it off). A banner names the
+coming phase and counts down, so no phase starts by surprise.
+
 At the end of Mend the game checks which land is enclosed (4-way flood fill
 from the map edge and the sea, so a diagonal gap is a breach). Weapons outside
 your walls are lost and sappers walled in are destroyed.

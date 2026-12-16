@@ -48,7 +48,10 @@ export class Input {
     s.pieceCells = null;
     s.emplAnchor = null;
 
-    if (g.phase === PHASE.MUSTER) {
+    if (g.warning) {
+      // Frozen heads-up before a phase: no reticle or ghost until play starts.
+      this.view.canvas.style.cursor = 'default';
+    } else if (g.phase === PHASE.MUSTER) {
       const k = g.keepAt(s.tx, s.ty);
       s.hoverKeep = k ? k.id : null;
       this.view.canvas.style.cursor = k ? 'pointer' : 'default';
