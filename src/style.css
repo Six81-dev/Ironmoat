@@ -190,6 +190,26 @@ body.touch .touch-buttons { display: block !important; }
 .touch-buttons .round { width: 68px; height: 68px; border-radius: 50%; border-color: var(--gold); }
 #touch-mend { right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); }
 #touch-mend::before { content: ''; position: absolute; inset: 4px; border-radius: 50%; border: 1px solid var(--edge-soft); }
+#touch-place {
+  right: calc(14px + var(--safe-r)); bottom: calc(94px + var(--safe-b)); width: 78px; height: 78px;
+  color: #1b1608; border-color: var(--gold-hi);
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold) 45%, var(--gold-lo));
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+}
+#touch-place svg { width: 40%; height: 40%; margin: 0; }
+#touch-place span { font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; }
+/* D-pad: four arrows in a plus, bottom left above the pause button. */
+#dpad {
+  position: fixed; left: calc(12px + var(--safe-l)); bottom: calc(72px + var(--safe-b));
+  display: grid; grid-template: repeat(3, 52px) / repeat(3, 52px); gap: 2px;
+}
+#dpad button { position: static; width: 52px; height: 52px; border-radius: 12px; color: var(--gold); }
+#pad-up { grid-area: 1 / 2; }
+#pad-left { grid-area: 2 / 1; }
+#pad-right { grid-area: 2 / 3; }
+#pad-down { grid-area: 3 / 2; }
+body.pad-on .controls-hint { display: none !important; }
+body.pad-on #toasts { bottom: calc(244px + var(--safe-b)); }
 #touch-arm {
   right: calc(14px + var(--safe-r)); bottom: calc(14px + var(--safe-b));
   padding: 13px 34px; border-radius: 999px; font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: 0.14em; text-transform: uppercase;
@@ -232,6 +252,10 @@ body.touch #pause-screen { cursor: pointer; }
   body.touch #pieces canvas { width: 46px; height: 46px; }
   body.touch .controls-hint { display: none !important; }
   body.touch #toasts { bottom: calc(80px + var(--safe-b)); }
+  #touch-place { width: 66px; height: 66px; bottom: calc(82px + var(--safe-b)); }
+  #dpad { grid-template: repeat(3, 44px) / repeat(3, 44px); bottom: calc(66px + var(--safe-b)); }
+  #dpad button { width: 44px; height: 44px; }
+  body.pad-on #toasts { bottom: calc(80px + var(--safe-b)); }
 }
 
 /* ---- sound ------------------------------------------------------------ */

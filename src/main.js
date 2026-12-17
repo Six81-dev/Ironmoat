@@ -69,12 +69,13 @@ const togglePause = () => {
   paused = !paused;
   ui.setPaused(paused);
 };
-const input = new Input(view, { onPause: togglePause });
 
 // Phones and tablets: finger hints and on-screen buttons, and a longer Mend
 // (CONFIG.touch.mendBonus). ?touch forces this on a desktop for testing.
 const touch = isTouchDevice() || params.has('touch');
 document.body.classList.toggle('touch', touch);
+const input = new Input(view, { onPause: togglePause, touch });
+view.touchTopDown = touch; // touch Mend: straight top-down view
 // Keep the browser's own pinch-zoom and Safari's gesture zoom out of play, so
 // two fingers always reach the map. One-finger scrolling (the title card on a
 // short screen) still works.
@@ -99,6 +100,17 @@ const tapButton = (id, fn) => {
   });
 };
 tapButton('touch-mend', () => input.rotate());
+tapButton('touch-place', () => input.placePad());
+// D-pad: a press moves the stone a tile; held, it repeats (Input.tick).
+for (const [id, dx, dy] of [['pad-up', 0, -1], ['pad-down', 0, 1], ['pad-left', -1, 0], ['pad-right', 1, 0]]) {
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    input.padPress(dx, dy);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => input.padRelease());
+}
 tapButton('piece-current', () => input.rotate());
 tapButton('touch-arm', () => {
   if (input.enabled && game.phase === PHASE.ARM && !game.warning) game.endArm();

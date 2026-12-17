@@ -64,6 +64,12 @@ const PORTRAIT_ASPECT = 0.85;
 // Tiles across an upright phone once the home keep is chosen.
 const PORTRAIT_SPAN = 22;
 const UP = new THREE.Vector3(0, 1, 0);
+// Touch Mend's top-down view shows at least this many rows, and glides in
+// and out over GLIDE_SECS.
+const TOP_DOWN_ROWS = 16;
+const GLIDE_SECS = 0.6;
+// Steepest two-finger tilt (radians from straight down).
+const MIN_TILT = 0.05;
 
 export class WorldView {
   constructor(container) {
@@ -114,6 +120,9 @@ export class WorldView {
     this.heightAt = () => 0;
 
     this.fitAspect = 0;
+    this.touchTopDown = false; // set by main on touch screens
+    this.topDown = false;
+    this.glide = null;
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -157,22 +166,114 @@ export class WorldView {
     const t = Math.min(1, (dist - base) / base);
     const tilt = THREE.MathUtils.lerp(Math.atan2(23.5, 31), 0.45, t);
     this.controls.maxDistance = Math.max(70, dist * 1.15);
-    this.controls.target.set(cx, 0, tz);
-    this.camera.position.set(cx, dist * Math.cos(tilt), tz + dist * Math.sin(tilt));
-    this.controls.update();
+    const view = {
+      target: new THREE.Vector3(cx, 0, tz),
+      pos: new THREE.Vector3(cx, dist * Math.cos(tilt), tz + dist * Math.sin(tilt)),
+    };
+    this.glide = null;
+    // In touch Mend the view stays top-down; this framing is where it
+    // returns to afterwards.
+    if (this.topDown) {
+      this.savedView = view;
+      this.setView(this.topDownView());
+    } else {
+      this.setView(view);
+    }
     this.fitAspect = aspect;
   }
 
   // Frames the home keep (upright phones zoom in on it; see fitCamera).
   focusHome(keep) {
     this.focusX = keep ? keep.x + 1 : null;
+    this.focusZ = keep ? keep.y + 1 : null;
     if (this.camera.aspect < PORTRAIT_ASPECT) this.fitCamera();
+  }
+
+  // ---- touch Mend: straight top-down view ---------------------------------
+
+  currentView() {
+    return { target: this.controls.target.clone(), pos: this.camera.position.clone() };
+  }
+
+  setView(v) {
+    this.controls.target.copy(v.target);
+    this.camera.position.copy(v.pos);
+    this.controls.update();
+  }
+
+  // Straight down on the home keep, north up, wide enough to see the walls
+  // around it (an upright phone frames PORTRAIT_SPAN tiles across).
+  topDownView() {
+    const aspect = this.camera.aspect;
+    const span = aspect < PORTRAIT_ASPECT ? Math.min(PORTRAIT_SPAN, this.w - 6) : this.w - 6;
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const dist = Math.max(span / 2 / (halfTan * aspect), TOP_DOWN_ROWS / 2 / halfTan);
+    const halfW = Math.min(this.w / 2, dist * halfTan * aspect);
+    const halfH = Math.min(this.h / 2, dist * halfTan);
+    const t = this.controls.target;
+    const x = THREE.MathUtils.clamp(this.focusX ?? t.x, halfW, this.w - halfW);
+    const z = THREE.MathUtils.clamp(this.focusZ ?? t.z, halfH, this.h - halfH);
+    // A hair south of straight down keeps north at the top of the screen.
+    return { target: new THREE.Vector3(x, 0, z), pos: new THREE.Vector3(x, dist, z + dist * 1e-3) };
+  }
+
+  // On touch screens Mend glides to the top-down view and back afterwards.
+  syncTopDown() {
+    if (!this.touchTopDown || !this.game) return;
+    const want = this.game.phase === PHASE.MEND;
+    if (want === this.topDown) return;
+    this.topDown = want;
+    if (want) {
+      this.finishGlide();
+      this.savedView = this.currentView();
+      this.glideTo(this.topDownView());
+    } else if (this.savedView) {
+      this.glideTo(this.savedView);
+      this.savedView = null;
+    }
+  }
+
+  glideTo(v) {
+    this.glide = { from: this.currentView(), to: v, t: 0 };
+  }
+
+  stepGlide(dt) {
+    const gl = this.glide;
+    if (!gl) return;
+    gl.t = Math.min(1, gl.t + dt / GLIDE_SECS);
+    const k = gl.t * gl.t * (3 - 2 * gl.t);
+    this.controls.target.lerpVectors(gl.from.target, gl.to.target, k);
+    this.camera.position.lerpVectors(gl.from.pos, gl.to.pos, k);
+    if (gl.t >= 1) this.glide = null;
+  }
+
+  // A gesture mid-glide starts from where the glide was heading.
+  finishGlide() {
+    if (!this.glide) return;
+    this.setView(this.glide.to);
+    this.glide = null;
+  }
+
+  // Two fingers sliding up or down together: `dy` px up tilts toward the
+  // horizon, down toward straight down.
+  tiltBy(dy) {
+    this.finishGlide();
+    const c = this.controls;
+    const off = this.tmpV.copy(this.camera.position).sub(c.target);
+    const sph = new THREE.Spherical().setFromVector3(off);
+    const k = (Math.PI * 0.6) / (this.canvas.clientHeight || 800);
+    sph.phi = THREE.MathUtils.clamp(sph.phi - dy * k, MIN_TILT, c.maxPolarAngle);
+    off.setFromSpherical(sph);
+    this.camera.position.copy(c.target).add(off);
+    this.clampView();
+    this.camera.updateMatrixWorld();
   }
 
   // Keyboard pan: moves the view `right` and `forward` tiles relative to
   // where the camera faces, scaled by zoom so a key press feels the same at
   // any distance.
   panBy(right, forward) {
+    this.finishGlide();
     const c = this.controls;
     const cam = this.camera;
     const fx = c.target.x - cam.position.x;
@@ -193,6 +294,7 @@ export class WorldView {
   // pinch out, so closer) and turns with the fingers by `turn` radians
   // (positive is clockwise on screen). Points are client [x, y].
   touchGesture(a, b, scale, turn = 0) {
+    this.finishGlide();
     const c = this.controls;
     const cam = this.camera;
     const anchor = this.groundPoint(a[0], a[1]);
@@ -266,6 +368,9 @@ export class WorldView {
     const cx = w / 2;
     const cz = h / 2;
     this.focusX = null;
+    this.focusZ = null;
+    this.topDown = false;
+    this.savedView = null;
     this.fitCamera();
     this.env.apply(game.stage, cx, cz);
     // Build this era's ship models now, not mid-wave on first spawn.
@@ -581,6 +686,8 @@ export class WorldView {
   update(dt, ui) {
     const g = this.game;
     this.time += dt;
+    this.syncTopDown();
+    this.stepGlide(dt);
     this.controls.update();
     this.clampView();
     if (this.wallVersion !== g.structVersion) this.syncWalls();

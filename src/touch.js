@@ -7,16 +7,6 @@ export function isTouchDevice() {
   return window.matchMedia('(pointer: coarse)').matches;
 }
 
-// Screen y where a dragged stone is shown for a finger at `y`, on a canvas
-// `height` px tall: `lift` px above the fingertip so the finger doesn't hide
-// it. In the bottom `lift` px the lift tapers to 0, so the bottom rows can
-// still be reached. The mapping is continuous and always increasing.
-export function liftedY(y, height, lift) {
-  if (lift <= 0) return y;
-  const fromBottom = Math.max(0, height - y);
-  return y - Math.min(lift, fromBottom);
-}
-
 // True when the screen's shape changed enough to re-frame the camera: a first
 // fit, a turn between portrait and landscape, or an aspect change over 20%.
 // A phone toolbar sliding in or out changes the aspect much less than that.
@@ -44,13 +34,21 @@ export function angleDelta(from, to) {
   return d;
 }
 
-// Which parts of a two-finger gesture are live. Panning always is; pinch-zoom
-// starts once the spread has changed by `pinchStart` (a fraction) since the
-// fingers landed, and twist-rotate once they have turned `twistStartDeg`.
-// Until then a plain pan doesn't wobble the zoom or spin the map. Once a part
-// starts it stays on for the rest of the gesture (`live` carries that over).
-export function gestureLive(start, now, cfg, live = { zoom: false, twist: false }) {
+// Which parts of a two-finger gesture are live. Pinch-zoom starts once the
+// spread has changed by `pinchStart` (a fraction) since the fingers landed,
+// and twist-rotate once they have turned `twistStartDeg`; until then a gesture
+// only pans, so a pan doesn't wobble the zoom or spin the map. Sliding both
+// fingers up or down together by `tiltStartPx`, before zoom or twist start,
+// tilts the view instead, and then zoom and twist stay off. `allow` turns
+// twist and tilt off (Mend keeps a fixed top-down view). Once a part starts
+// it stays on for the rest of the gesture (`live` carries that over).
+export function gestureLive(start, now, cfg, live = {}, allow = { twist: true, tilt: true }) {
+  if (live.tilt) return { zoom: false, twist: false, tilt: true };
   const zoom = live.zoom || (start.dist > 8 && Math.abs(now.dist / start.dist - 1) >= cfg.pinchStart);
-  const twist = live.twist || Math.abs(angleDelta(start.angle, now.angle)) >= (cfg.twistStartDeg * Math.PI) / 180;
-  return { zoom, twist };
+  const twist = !!allow.twist && (live.twist || Math.abs(angleDelta(start.angle, now.angle)) >= (cfg.twistStartDeg * Math.PI) / 180);
+  if (zoom || twist) return { zoom, twist, tilt: false };
+  const dx = now.mid[0] - start.mid[0];
+  const dy = now.mid[1] - start.mid[1];
+  const tilt = !!allow.tilt && Math.abs(dy) >= cfg.tiltStartPx && Math.abs(dy) > 2 * Math.abs(dx);
+  return { zoom: false, twist: false, tilt };
 }

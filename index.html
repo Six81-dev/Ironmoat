@@ -58,12 +58,22 @@
         <div><span>Next</span><canvas id="piece-next" width="120" height="120"></canvas></div>
       </div>
       <div class="controls-hint mouse-only">WASD or arrows to pan · wheel to zoom · middle-drag to orbit · C to recentre · P to pause</div>
-      <div class="controls-hint touch-only">Two fingers to pan and pinch</div>
+      <div class="controls-hint touch-only">Drag to pan · pinch to zoom · twist to turn</div>
       <div class="touch-only touch-buttons">
         <button id="touch-pause" class="round small-round" aria-label="Pause">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/></svg>
         </button>
         <button id="touch-arm" class="pill hidden">Ready</button>
+        <button id="touch-place" class="round hidden" aria-label="Place stone">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+          <span>Place</span>
+        </button>
+        <div id="dpad" class="hidden" role="group" aria-label="Move stone">
+          <button id="pad-up" aria-label="Move up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6l7 9H5z"/></svg></button>
+          <button id="pad-left" aria-label="Move left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12l9-7v14z"/></svg></button>
+          <button id="pad-right" aria-label="Move right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 12l-9 7V5z"/></svg></button>
+          <button id="pad-down" aria-label="Move down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18l-7-9h14z"/></svg></button>
+        </div>
         <button id="touch-mend" class="round hidden" aria-label="Rotate stone">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 1 1-2.05-4.95"/><path d="M19.5 4v4.5H15"/></svg>
         </button>

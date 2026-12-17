@@ -27,7 +27,7 @@ function touchPhaseInfo(phase, era) {
         hint: era.id === 'missile' ? 'Tap near a ship to launch at it.' : 'Tap to fire. Lead moving ships.',
       };
     case PHASE.MEND:
-      return { name: 'Mend', hint: 'Drag to aim the stone, lift to drop. Rotate with the button or a two-finger tap.' };
+      return { name: 'Mend', hint: 'Move the stone with the arrows, then Place, or tap the map to drop it there.' };
     default:
       return phaseInfo(phase, era);
   }
@@ -136,6 +136,8 @@ export class UI {
       pause: $('pause-screen'),
       touchMend: $('touch-mend'),
       touchArm: $('touch-arm'),
+      touchPlace: $('touch-place'),
+      dpad: $('dpad'),
       emblem: $('phase-emblem'),
       bannerArt: $('banner-art'),
       flash: $('art-flash'),
@@ -439,6 +441,9 @@ export class UI {
     this.el.pieces.classList.toggle('hidden', !mend);
     if (this.touch) {
       this.el.touchMend.classList.toggle('hidden', !mend || game.warning);
+      this.el.touchPlace.classList.toggle('hidden', !mend || game.warning);
+      this.el.dpad.classList.toggle('hidden', !mend || game.warning);
+      document.body.classList.toggle('pad-on', !!mend && !game.warning);
       this.el.touchArm.classList.toggle('hidden', game.phase !== PHASE.ARM || game.warning);
     }
     if (mend) {

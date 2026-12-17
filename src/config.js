@@ -8,14 +8,15 @@ export const CONFIG = {
   timers: { arm: 10, siege: 25, mend: 20, warning: 3 },
 
   // Phones and tablets (a coarse primary pointer). A finger hides what it
-  // touches and each stone needs a fresh drag, so Mend gets extra seconds,
-  // added after the era's cut. `liftPx` is how far (CSS px) the dragged stone
-  // floats above the fingertip; `tapMs`/`tapSlopPx` bound a two-finger tap
-  // (which rotates the stone). `hitAssist` widens a shot's reach on ships by
-  // this many tiles, since a fingertip can't aim as finely as a mouse.
-  // `pinchStart` (spread change, as a fraction) and `twistStartDeg` are how
-  // far two fingers must pinch or turn before zoom or rotate kicks in.
-  touch: { mendBonus: 5, liftPx: 72, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3, pinchStart: 0.12, twistStartDeg: 14 },
+  // touches, so Mend gets extra seconds, added after the era's cut.
+  // `tapMs`/`tapSlopPx` bound a tap (a finger that slides further pans
+  // instead). `hitAssist` widens a shot's reach on ships by this many tiles,
+  // since a fingertip can't aim as finely as a mouse. `pinchStart` (spread
+  // change, as a fraction), `twistStartDeg` and `tiltStartPx` are how far two
+  // fingers must pinch, turn or slide up/down together before zoom, rotate or
+  // tilt kicks in. A held D-pad arrow repeats every `padRepeatMs` after
+  // `padDelayMs`.
+  touch: { mendBonus: 5, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3, pinchStart: 0.12, twistStartDeg: 14, tiltStartPx: 22, padDelayMs: 300, padRepeatMs: 110 },
 
   map: {
     keepCount: 6,
