@@ -1,7 +1,7 @@
 import { PHASE } from './game.js';
 import { pieceAnchor } from './pieces.js';
 import { CONFIG } from './config.js';
-import { liftedY, twoFinger, angleDelta, gestureLive } from './touch.js';
+import { twoFinger, angleDelta, gestureLive } from './touch.js';
 
 // Held keys that pan the camera: [right, forward] in screen terms.
 const PAN_KEYS = {
@@ -19,24 +19,28 @@ const PAN_SPEED = 18; // tiles per second at the default zoom
 // Turns mouse, touch and keyboard into game actions and keeps the cursor state
 // the view needs for ghosts and the reticle.
 //
-// Touch: one finger acts, two fingers move the camera. A tap (finger up
-// without sliding) picks a keep, places a weapon, fires, or drops the stone
-// where it lands. During Mend, sliding one finger instead floats the stone a
-// little above it to line it up, and lifting drops it (nothing is dropped where
-// the ghost is red). Two fingers pan, pinch-zoom and twist-rotate the view; a
-// second finger cancels whatever the first was doing, so a gesture never
-// fires or drops. A quick two-finger tap rotates the stone.
+// Touch works like a map app: one finger drags the map, a tap (finger up
+// without sliding) picks a keep, places a weapon or fires, two fingers pinch
+// to zoom, twist to turn and slide up or down together to tilt. Nothing acts
+// when a gesture starts, so a pan never fires a stray shot.
+//
+// Mend on a touch screen uses a straight top-down view: the stone sits at a
+// pad position that the on-screen D-pad nudges a tile at a time; the Place
+// button drops it, and a tap on the map drops it right there. Twist and tilt
+// are off so the view stays top-down. A quick two-finger tap rotates the stone.
 export class Input {
-  constructor(view, { onPause, touchCfg = CONFIG.touch } = {}) {
+  constructor(view, { onPause, touchCfg = CONFIG.touch, touch = false } = {}) {
     this.view = view;
     this.onPause = onPause;
     this.touchCfg = touchCfg;
-    this.state = { hasCursor: false, fx: 0, fy: 0, dragging: false };
+    this.touch = touch; // touch-screen play: Mend uses the D-pad
+    this.pad = null; // touch Mend: centre of the stone in hand, in tiles
+    this.padHold = null; // a held D-pad arrow: { dx, dy, wait }
+    this.state = { hasCursor: false, fx: 0, fy: 0 };
     this.client = null;
     this.previewKey = '';
     this.enabled = false;
     this.touches = new Map(); // pointerId -> { x, y, x0, y0 }
-    this.drag = null; // pointerId of the finger dragging a stone
     this.multi = null; // two-finger gesture: { t0, ok }
     this.pinch = null; // last two-finger midpoint, spread and angle
     this.pinchStart = null; // the same when the gesture (re)started
@@ -67,9 +71,22 @@ export class Input {
     window.addEventListener('blur', () => this.panKeys.clear());
   }
 
-  // Keyboard camera: held WASD or arrow keys pan, C recentres. Called each
-  // frame with the real frame time, so panning works while paused too.
+  // Held controls, called each frame with the real frame time: a held D-pad
+  // arrow repeats, and held WASD or arrow keys pan (C recentres), which works
+  // while paused too.
   tick(dt) {
+    const hold = this.padHold;
+    if (hold) {
+      if (!this.padActive()) this.padHold = null; // Mend ended under the finger
+      else {
+        hold.wait -= dt;
+        for (let n = 0; hold.wait <= 0 && n < 4; n++) {
+          this.nudge(hold.dx, hold.dy);
+          hold.wait += this.touchCfg.padRepeatMs / 1000;
+        }
+        hold.wait = Math.max(hold.wait, 0);
+      }
+    }
     if (!this.panKeys.size) return;
     let right = 0;
     let fwd = 0;
@@ -82,45 +99,82 @@ export class Input {
 
   // ---- touch -------------------------------------------------------------
 
-  // Point the ghost at the spot `lift` px above the finger.
-  aimLifted(x, y) {
-    const rect = this.view.canvas.getBoundingClientRect();
-    const ly = liftedY(y - rect.top, rect.height, this.touchCfg.liftPx) + rect.top;
-    this.client = [x, ly];
+  // True while the touch D-pad steers the stone (touch-screen Mend). Puts
+  // the stone by the home keep the first time.
+  padActive() {
+    const g = this.game;
+    if (!this.touch || !g || g.phase !== PHASE.MEND || g.warning || !g.piece) return false;
+    if (!this.pad) {
+      const home = g.keeps.find((k) => k.home) || g.keeps[0];
+      this.pad = home ? [home.x + 1, home.y - 2] : [g.w / 2, g.h / 2];
+      this.clampPad();
+    }
+    return true;
+  }
+
+  clampPad() {
+    const g = this.game;
+    this.pad[0] = Math.min(g.w - 0.5, Math.max(0.5, this.pad[0]));
+    this.pad[1] = Math.min(g.h - 0.5, Math.max(0.5, this.pad[1]));
+  }
+
+  // D-pad: move the stone `dx`, `dy` tiles.
+  nudge(dx, dy) {
+    if (!this.enabled || !this.padActive()) return;
+    this.pad[0] += dx;
+    this.pad[1] += dy;
+    this.clampPad();
+  }
+
+  // A D-pad arrow went down: move now, then repeat while held (see tick).
+  padPress(dx, dy) {
+    this.nudge(dx, dy);
+    this.padHold = { dx, dy, wait: this.touchCfg.padDelayMs / 1000 };
+  }
+
+  padRelease() {
+    this.padHold = null;
+  }
+
+  // Place button: drop the stone where the D-pad put it.
+  placePad() {
+    if (!this.enabled || !this.padActive()) return false;
+    this.refresh();
+    const s = this.state;
+    const ok = !!s.pieceAnchor && this.game.tryDrop(s.pieceAnchor[0], s.pieceAnchor[1]);
+    if (ok && navigator.vibrate) navigator.vibrate(12);
+    return ok;
   }
 
   onTouchDown(e) {
     if (!this.enabled || !this.game) return;
-    const t = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY };
+    const t = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, px: e.clientX, py: e.clientY };
     this.touches.set(e.pointerId, t);
     const g = this.game;
     if (this.touches.size === 1) {
       this.tapOk = true;
       this.multi = null;
-      // The ghost or reticle sits under the finger until it slides; a Mend
-      // drag then floats the stone above the finger (see onTouchMove).
-      this.client = [t.x, t.y];
-      if (g.phase === PHASE.MEND && !g.warning) {
-        this.drag = e.pointerId;
-        this.state.dragging = true;
-      }
+      // Show the keep or weapon ghost under the finger. The Siege reticle
+      // stays at the last shot until this turns out to be a tap.
+      if (g.phase !== PHASE.SIEGE && !this.padActive()) this.client = [t.x, t.y];
     } else {
-      // A second finger: this is a pinch, pan or two-finger tap, not a drop.
-      this.cancelDrag();
+      // A second finger: a pinch, twist, tilt or two-finger tap, never an action.
       this.tapOk = false;
+      if (g.phase !== PHASE.SIEGE) this.client = null;
       this.multi = this.touches.size === 2 ? { t0: e.timeStamp, ok: true } : null;
       this.startPinch();
     }
   }
 
-  // Two fingers pan, pinch-zoom and twist the map; a third finger is ignored.
-  // Zoom and twist only start past a small threshold, so a pan stays a pan.
+  // Two fingers pinch, twist and tilt; a third finger is ignored. Zoom, twist
+  // and tilt only start past a small threshold, and the fingers' midpoint
+  // drags the map like one finger does.
   startPinch() {
     const [a, b] = this.touches.values();
     this.pinch = this.touches.size >= 2 ? twoFinger(a, b) : null;
     this.pinchStart = this.pinch;
     if (!this.pinch) this.live = null;
-    else if (!this.live) this.live = { zoom: false, twist: false };
+    else if (!this.live) this.live = { zoom: false, twist: false, tilt: false };
   }
 
   movePinch() {
@@ -128,10 +182,16 @@ export class Input {
     const [a, b] = this.touches.values();
     const now = twoFinger(a, b);
     const prev = this.pinch;
-    this.live = gestureLive(this.pinchStart, now, this.touchCfg, this.live);
-    const scale = this.live.zoom && prev.dist > 8 && now.dist > 8 ? now.dist / prev.dist : 1;
-    const turn = this.live.twist ? angleDelta(prev.angle, now.angle) : 0;
-    this.view.touchGesture(prev.mid, now.mid, scale, turn);
+    const topDown = this.padActive() || this.view.topDown;
+    const allow = { twist: !topDown, tilt: !topDown };
+    this.live = gestureLive(this.pinchStart, now, this.touchCfg, this.live, allow);
+    if (this.live.tilt) {
+      this.view.tiltBy(now.mid[1] - prev.mid[1]);
+    } else {
+      const scale = this.live.zoom && prev.dist > 8 && now.dist > 8 ? now.dist / prev.dist : 1;
+      const turn = this.live.twist ? angleDelta(prev.angle, now.angle) : 0;
+      this.view.touchGesture(prev.mid, now.mid, scale, turn);
+    }
     this.pinch = now;
   }
 
@@ -140,44 +200,34 @@ export class Input {
     if (!t) return;
     t.x = e.clientX;
     t.y = e.clientY;
-    const slop = this.touchCfg.tapSlopPx;
-    if (Math.hypot(t.x - t.x0, t.y - t.y0) > slop) {
+    if (Math.hypot(t.x - t.x0, t.y - t.y0) > this.touchCfg.tapSlopPx) {
       this.tapOk = false;
       if (this.multi) this.multi.ok = false;
     }
-    if (this.drag === e.pointerId) {
-      if (this.tapOk) this.client = [t.x, t.y];
-      else this.aimLifted(t.x, t.y);
-    } else if (this.pinch) this.movePinch();
-    else if (this.touches.size === 1) this.client = [t.x, t.y];
+    if (this.pinch) {
+      this.movePinch();
+    } else if (this.touches.size === 1 && !this.tapOk) {
+      // One finger past the tap slop drags the map; the ground under the
+      // finger stays under it (including the slop it already moved).
+      this.view.touchGesture([t.px, t.py], [t.x, t.y], 1, 0);
+      t.px = t.x;
+      t.py = t.y;
+      if (this.game.phase !== PHASE.SIEGE) this.client = null;
+    }
   }
 
   onTouchUp(e, cancelled) {
     const t = this.touches.get(e.pointerId);
     if (!t) return;
     this.touches.delete(e.pointerId);
-    // Lifting one of three fingers re-anchors the pinch; down to one ends it.
+    // Lifting one of three fingers re-anchors the pinch; down to one ends it
+    // and the finger left carries on dragging from where it is.
     if (this.pinch) this.startPinch();
-    const g = this.game;
-    if (this.drag === e.pointerId) {
-      this.drag = null;
-      this.state.dragging = false;
-      if (!cancelled && this.enabled) {
-        // A tap drops where it landed; a drag drops where the floating
-        // stone was shown.
-        if (this.tapOk) this.client = [t.x, t.y];
-        else this.aimLifted(t.x, t.y);
-        this.refresh();
-        const s = this.state;
-        if (s.pieceAnchor && g.tryDrop(s.pieceAnchor[0], s.pieceAnchor[1])) {
-          if (navigator.vibrate) navigator.vibrate(12);
-          this.client = null; // the next stone appears when a finger lands again
-        }
-        // On a red ghost nothing drops, a toast says why, and the ghost stays
-        // put to show where.
-      }
-      return;
+    for (const o of this.touches.values()) {
+      o.px = o.x;
+      o.py = o.y;
     }
+    const g = this.game;
     if (this.multi) {
       if (this.touches.size === 0) {
         const quick = e.timeStamp - this.multi.t0 <= this.touchCfg.tapMs;
@@ -186,20 +236,22 @@ export class Input {
       }
       return;
     }
-    // A clean one-finger tap acts when the finger lifts, so the start of a
-    // two-finger gesture never fires a shot.
-    if (this.touches.size === 0 && this.tapOk && !cancelled && g) {
-      this.client = [t.x, t.y];
-      this.act();
+    if (this.touches.size > 0 || !g) return;
+    if (this.tapOk && !cancelled && this.enabled) {
+      if (this.padActive()) {
+        // Mend: a tap drops the stone where it lands.
+        const p = this.view.groundPoint(t.x, t.y);
+        if (p) {
+          this.pad = [p.x, p.y];
+          this.clampPad();
+          this.placePad();
+        }
+      } else {
+        this.client = [t.x, t.y];
+        this.act();
+      }
     }
-    if (this.touches.size === 0 && g && g.phase !== PHASE.SIEGE) this.client = null;
-  }
-
-  cancelDrag() {
-    if (this.drag === null) return;
-    this.drag = null;
-    this.state.dragging = false;
-    this.client = null;
+    if (g.phase !== PHASE.SIEGE) this.client = null;
   }
 
   // Rotate the stone in hand (keyboard R, right-click, the on-screen button or
@@ -216,10 +268,11 @@ export class Input {
   refresh() {
     const g = this.game;
     const s = this.state;
-    s.hasCursor = !!this.client && this.enabled;
+    const pad = this.padActive();
+    s.hasCursor = (pad || !!this.client) && this.enabled;
     if (!s.hasCursor) return;
     const planeY = g.phase === PHASE.SIEGE ? -0.15 : 0;
-    const p = this.view.groundPoint(this.client[0], this.client[1], planeY);
+    const p = pad ? { x: this.pad[0], y: this.pad[1] } : this.view.groundPoint(this.client[0], this.client[1], planeY);
     if (!p) {
       s.hasCursor = false;
       return;

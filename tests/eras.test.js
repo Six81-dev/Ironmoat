@@ -67,7 +67,7 @@ describe('Era table', () => {
     expect(stageConfig(CONFIG, 6, { touch: true }).timers.mend).toBe(16 + bonus);
     expect(stageConfig(CONFIG, 6).timers.mend).toBe(16);
     // The touch tunables stay readable on the stage config.
-    expect(stageConfig(CONFIG, 1, { touch: true }).touch.liftPx).toBe(CONFIG.touch.liftPx);
+    expect(stageConfig(CONFIG, 1, { touch: true }).touch.tapSlopPx).toBe(CONFIG.touch.tapSlopPx);
   });
 
   it('scales the fleet, timers, keeps and pieces with the stage', () => {

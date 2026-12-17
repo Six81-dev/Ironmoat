@@ -1,31 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { liftedY } from '../src/touch.js';
-
-describe('touch drag lift', () => {
-  it('floats the stone above the finger away from the bottom edge', () => {
-    expect(liftedY(300, 800, 72)).toBe(228);
-    expect(liftedY(0, 800, 72)).toBe(-72);
-  });
-
-  it('tapers to the fingertip at the bottom edge so bottom rows stay reachable', () => {
-    expect(liftedY(800, 800, 72)).toBe(800);
-    expect(liftedY(764, 800, 72)).toBe(728);
-  });
-
-  it('never moves backwards as the finger moves down', () => {
-    let prev = -Infinity;
-    for (let y = 0; y <= 800; y += 2) {
-      const v = liftedY(y, 800, 72);
-      expect(v).toBeGreaterThanOrEqual(prev);
-      prev = v;
-    }
-  });
-
-  it('does nothing with no lift', () => {
-    expect(liftedY(500, 800, 0)).toBe(500);
-  });
-});
-
 import { shapeChanged, twoFinger, angleDelta, gestureLive } from '../src/touch.js';
 
 describe('camera re-framing on resize', () => {
@@ -62,16 +35,34 @@ describe('two-finger gesture', () => {
     expect(angleDelta(0.3, 0.5)).toBeCloseTo(0.2);
   });
 
-  const cfg = { pinchStart: 0.12, twistStartDeg: 14 };
-  const at = (dist, deg) => ({ dist, angle: (deg * Math.PI) / 180 });
+  const cfg = { pinchStart: 0.12, twistStartDeg: 14, tiltStartPx: 22 };
+  const at = (dist, deg, mid = [200, 400]) => ({ dist, angle: (deg * Math.PI) / 180, mid });
 
   it('keeps a pan a pan: small spread and angle changes start nothing', () => {
-    expect(gestureLive(at(200, 0), at(215, 8), cfg)).toEqual({ zoom: false, twist: false });
+    expect(gestureLive(at(200, 0), at(215, 8), cfg)).toEqual({ zoom: false, twist: false, tilt: false });
   });
 
   it('starts zoom on a real pinch and twist on a real turn, separately', () => {
-    expect(gestureLive(at(200, 0), at(240, 5), cfg)).toEqual({ zoom: true, twist: false });
-    expect(gestureLive(at(200, 0), at(205, -20), cfg)).toEqual({ zoom: false, twist: true });
+    expect(gestureLive(at(200, 0), at(240, 5), cfg)).toEqual({ zoom: true, twist: false, tilt: false });
+    expect(gestureLive(at(200, 0), at(205, -20), cfg)).toEqual({ zoom: false, twist: true, tilt: false });
+  });
+
+  it('tilts when both fingers slide up or down together, and then only tilts', () => {
+    const live = gestureLive(at(200, 0, [200, 400]), at(205, 3, [204, 360]), cfg);
+    expect(live).toEqual({ zoom: false, twist: false, tilt: true });
+    expect(gestureLive(at(200, 0), at(300, 40), cfg, live)).toEqual({ zoom: false, twist: false, tilt: true });
+  });
+
+  it('does not tilt on a sideways slide or once zoom has started', () => {
+    expect(gestureLive(at(200, 0, [200, 400]), at(200, 0, [260, 370]), cfg).tilt).toBe(false);
+    const zoomed = gestureLive(at(200, 0), at(260, 0), cfg);
+    expect(gestureLive(at(200, 0, [200, 400]), at(260, 0, [200, 340]), cfg, zoomed).tilt).toBe(false);
+  });
+
+  it('keeps twist and tilt off when not allowed (top-down Mend)', () => {
+    const off = { twist: false, tilt: false };
+    expect(gestureLive(at(200, 0), at(205, 40), cfg, {}, off).twist).toBe(false);
+    expect(gestureLive(at(200, 0, [200, 400]), at(200, 0, [200, 330]), cfg, {}, off).tilt).toBe(false);
   });
 
   it('stays on for the rest of the gesture once started', () => {
