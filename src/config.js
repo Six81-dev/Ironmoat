@@ -274,6 +274,12 @@ export const CONFIG = {
   // Stone piece sizes and their weights. Each era replaces these (see eras[].pieces).
   pieces: { weights: { 1: 15, 2: 25, 3: 40, 4: 20 } },
 
+  // Mend's stone budget (Game.endSiege): one stone per `lostPerStone` wall
+  // tiles lost since the last Mend, rounded up, plus `spare`. Running out
+  // ends Mend after `outOfStonesDelay` seconds. Unused stones score
+  // score.spareStone each; stones that touch no claimed land crumble.
+  mend: { lostPerStone: 3, spare: 8, outOfStonesDelay: 0.8 },
+
   score: {
     shipPerHit: 100,
     sapper: 50,
@@ -281,6 +287,7 @@ export const CONFIG = {
     homeKeep: 1000,
     tile: 5,
     bonus: 2000,
+    spareStone: 100,
     stageClear: 5000,
   },
 

@@ -126,6 +126,7 @@ export class UI {
       extra: $('stat-extra'),
       pieces: $('pieces'),
       cur: $('piece-current'),
+      stonesLabel: $('stones-label'),
       next: $('piece-next'),
       banner: $('banner'),
       bannerTitle: $('banner-title'),
@@ -385,6 +386,8 @@ export class UI {
         case 'mendResult': {
           const parts = [`${e.held} keep${e.held === 1 ? '' : 's'} held +${fmt(e.keepPts)}`, `${e.tiles} tiles +${fmt(e.tilePts)}`];
           if (e.bonus) parts.push(`bonus plots +${fmt(e.bonus)}`);
+          if (e.sparePts) parts.push(`${e.spare} spare stone${e.spare === 1 ? '' : 's'} +${fmt(e.sparePts)}`);
+          if (e.crumbled) parts.push(`${e.crumbled} stray tile${e.crumbled === 1 ? '' : 's'} crumbled`);
           this.toast(parts.join(' · '), e.held ? 'good' : 'bad', TOAST_ICONS.mendResult);
           break;
         }
@@ -447,6 +450,8 @@ export class UI {
       this.el.touchArm.classList.toggle('hidden', game.phase !== PHASE.ARM || game.warning);
     }
     if (mend) {
+      const label = `Stones ${game.stonesLeft}`;
+      if (this.el.stonesLabel.textContent !== label) this.el.stonesLabel.textContent = label;
       const key = JSON.stringify([game.piece.cells, game.nextPiece && game.nextPiece.cells]);
       if (key !== this.lastPieceKey) {
         this.lastPieceKey = key;
