@@ -13,7 +13,9 @@ export const CONFIG = {
   // floats above the fingertip; `tapMs`/`tapSlopPx` bound a two-finger tap
   // (which rotates the stone). `hitAssist` widens a shot's reach on ships by
   // this many tiles, since a fingertip can't aim as finely as a mouse.
-  touch: { mendBonus: 5, liftPx: 72, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3 },
+  // `pinchStart` (spread change, as a fraction) and `twistStartDeg` are how
+  // far two fingers must pinch or turn before zoom or rotate kicks in.
+  touch: { mendBonus: 5, liftPx: 72, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3, pinchStart: 0.12, twistStartDeg: 14 },
 
   map: {
     keepCount: 6,

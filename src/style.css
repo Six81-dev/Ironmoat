@@ -105,13 +105,14 @@ b { font-weight: 600; }
 @keyframes pop { from { transform: translate(-50%, -50%) scale(0.85); opacity: 0; } to { transform: translate(-50%, -50%) scale(1); opacity: 1; } }
 
 #toasts { position: fixed; left: 50%; bottom: calc(40px + var(--safe-b)); transform: translateX(-50%); width: max-content; max-width: 92vw; display: flex; flex-direction: column-reverse; align-items: center; gap: 6px; pointer-events: none; }
-.toast { padding: 6px 14px 6px 12px; border-radius: 999px; font-size: clamp(12px, 1.9vmin, 14px); border-color: var(--edge-soft); animation: toast 2.6s ease-out forwards; display: flex; align-items: center; gap: 8px; }
+.toast { padding: 6px 14px 6px 12px; border-radius: 999px; font-size: clamp(12px, 1.9vmin, 14px); border-color: var(--edge-soft); animation: toast 0.26s ease-out; transition: opacity 0.5s; display: flex; align-items: center; gap: 8px; }
+.toast.out, .toast.muted.out { opacity: 0; }
 .toast::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 8px var(--gold); flex: none; }
 .toast.good::before { background: var(--green); box-shadow: 0 0 8px var(--green); }
 .toast.bad::before { background: var(--red); box-shadow: 0 0 8px var(--red); }
 .toast.muted { opacity: 0.85; }
 .toast.muted::before { background: #999; box-shadow: none; }
-@keyframes toast { 0% { opacity: 0; transform: translateY(10px); } 10% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes toast { from { opacity: 0; transform: translateY(10px); } }
 
 /* ---- title, end and pause cards ---------------------------------------- */
 .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: calc(12px + var(--safe-t)) calc(12px + var(--safe-r)) calc(12px + var(--safe-b)) calc(12px + var(--safe-l)); background: radial-gradient(ellipse at center, rgba(8, 11, 18, 0.35), rgba(8, 11, 18, 0.82)); }
