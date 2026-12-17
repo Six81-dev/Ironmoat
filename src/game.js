@@ -100,6 +100,13 @@ export class Game {
     this.result = null;
     this.piece = null;
     this.nextPiece = null;
+    // Mend's stone budget: walls lost since the last Mend set how many stones
+    // the next one gets (see endSiege), and stones placed this Mend that
+    // don't border claimed land crumble when it ends (see crumbleStray).
+    this.wallsLost = 0;
+    this.stonesLeft = 0;
+    this.stonesGiven = 0;
+    this.mendPlaced = new Set();
     this.events = [];
     this.sapperField = null;
     this.sapperFieldKey = '';
@@ -160,6 +167,7 @@ export class Game {
   // the end of Mend.
   breakWall(i) {
     this.setStructure(i, S.NONE);
+    this.wallsLost++;
     this.recomputeClaim();
   }
 
@@ -838,6 +846,9 @@ export class Game {
     for (const sp of this.sappers) sp.digTarget = -1;
     if (!this.piece) this.piece = randomPiece(this.rng, this.cfg.pieces.weights);
     if (!this.nextPiece) this.nextPiece = randomPiece(this.rng, this.cfg.pieces.weights);
+    this.stonesLeft = this.stonesGiven = stoneBudget(this.wallsLost, this.cfg.mend);
+    this.wallsLost = 0;
+    this.mendPlaced.clear();
     this.enterPhase(PHASE.MEND, this.cfg.timers.mend);
   }
 
@@ -986,7 +997,7 @@ export class Game {
   }
 
   canPlacePiece(cells, ox, oy) {
-    if (this.phase !== PHASE.MEND || this.warning) return false;
+    if (this.phase !== PHASE.MEND || this.warning || this.stonesLeft <= 0) return false;
     for (const [cx, cy] of cells) {
       const x = ox + cx;
       const y = oy + cy;
@@ -1034,19 +1045,60 @@ export class Game {
   dropPiece(ox, oy) {
     if (!this.piece || !this.canPlacePiece(this.piece.cells, ox, oy)) return false;
     const tiles = this.piece.cells.map(([cx, cy]) => [ox + cx, oy + cy]);
-    for (const [x, y] of tiles) this.setStructure(this.idx(x, y), S.WALL);
+    for (const [x, y] of tiles) {
+      const i = this.idx(x, y);
+      this.setStructure(i, S.WALL);
+      this.mendPlaced.add(i);
+    }
     const before = this.claimed.reduce((a, b) => a + b, 0);
     this.recomputeClaim();
     const after = this.claimed.reduce((a, b) => a + b, 0);
-    this.piece = this.nextPiece;
-    this.nextPiece = randomPiece(this.rng, this.cfg.pieces.weights);
-    this.emit('pieceDropped', { tiles, newlyClaimed: Math.max(0, after - before) });
+    this.stonesLeft--;
+    if (this.stonesLeft > 0) {
+      this.piece = this.nextPiece;
+      this.nextPiece = randomPiece(this.rng, this.cfg.pieces.weights);
+    } else {
+      // Out of stones: nothing in hand, and Mend wraps up after a beat.
+      this.piece = null;
+      this.phaseTime = Math.min(this.phaseTime, this.cfg.mend.outOfStonesDelay);
+    }
+    this.emit('pieceDropped', { tiles, newlyClaimed: Math.max(0, after - before), stonesLeft: this.stonesLeft });
     return true;
+  }
+
+  // Stones placed this Mend that touch no claimed land (not even corner to
+  // corner) did nothing but fill space: they crumble.
+  crumbleStray() {
+    const tiles = [];
+    for (const i of this.mendPlaced) {
+      if (this.structures[i] !== S.WALL) continue;
+      const x = i % this.w;
+      const y = (i - x) / this.w;
+      let touches = false;
+      for (let dy = -1; dy <= 1 && !touches; dy++)
+        for (let dx = -1; dx <= 1 && !touches; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (this.inBounds(nx, ny) && this.claimed[this.idx(nx, ny)]) touches = true;
+        }
+      if (!touches) tiles.push(i);
+    }
+    this.mendPlaced.clear();
+    if (!tiles.length) return 0;
+    for (const i of tiles) this.setStructure(i, S.NONE);
+    // Removing a stray stone can't open a ring (it borders no claimed land),
+    // but recompute anyway so the claim matches the walls exactly.
+    this.recomputeClaim();
+    this.emit('stonesCrumbled', { tiles: tiles.map((i) => [i % this.w, Math.floor(i / this.w)]) });
+    return tiles.length;
   }
 
   resolveMend() {
     const sc = this.cfg.score;
     this.recomputeClaim();
+    const crumbled = this.crumbleStray();
+    const spare = Math.max(0, this.stonesLeft);
+    this.stonesLeft = 0;
     const lost = [];
     for (const e of [...this.emplacements]) {
       const ok = [0, 1].every((dy) => [0, 1].every((dx) => this.claimed[this.idx(e.x + dx, e.y + dy)]));
@@ -1074,9 +1126,11 @@ export class Game {
       b.claimed = !!this.claimed[bi] && !this.sapperAt(b.x, b.y) && !this.scorch[bi];
       if (b.claimed) bonus += sc.bonus;
     }
-    const gained = keepPts + tiles * sc.tile + bonus;
+    // Unused stones score only if a keep is still held.
+    const sparePts = held.length ? spare * sc.spareStone : 0;
+    const gained = keepPts + tiles * sc.tile + bonus + sparePts;
     this.score += gained;
-    this.lastMend = { held: held.length, keepPts, tiles, tilePts: tiles * sc.tile, bonus, lost: lost.length, trapped, gained };
+    this.lastMend = { held: held.length, keepPts, tiles, tilePts: tiles * sc.tile, bonus, lost: lost.length, trapped, spare, sparePts, crumbled, gained };
     this.emit('mendResult', this.lastMend);
     this.decayScorch();
 
@@ -1160,6 +1214,12 @@ export class Game {
         break;
     }
   }
+}
+
+// Stones for one Mend: one per `lostPerStone` wall tiles lost since the last
+// Mend (rounded up), plus `spare` for growing the walls.
+export function stoneBudget(wallsLost, cfg) {
+  return Math.ceil(wallsLost / cfg.lostPerStone) + cfg.spare;
 }
 
 class MinHeap {

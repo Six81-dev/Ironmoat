@@ -1118,6 +1118,10 @@ export class WorldView {
         case 'pieceDropped':
           fx.pieceDropped(e.tiles, gy);
           break;
+        case 'stonesCrumbled':
+          for (const [x, y] of e.tiles.slice(0, 40)) fx.wallBroken(x + 0.5, y + 0.5, gy(x + 0.5, y + 0.5));
+          this.shake = Math.max(this.shake, 0.3);
+          break;
         case 'landing':
           fx.landing(e.x + 0.5, e.y + 0.5, gy(e.x + 0.5, e.y + 0.5));
           break;

@@ -78,7 +78,7 @@ export const TIPS = {
   arm: 'Place weapons on your claimed (blue) land. Anything outside your walls is lost.',
   siege: 'Shots arc and take time to land, so aim ahead of moving ships.',
   missile: 'Guided missiles lock onto the ship nearest your aim and follow it.',
-  mend: 'Drop stone pieces into the gaps to close your wall again.',
+  mend: 'Drop stone pieces into the gaps to close your wall again. Stones are limited: rotate them to fit, and loose stone crumbles.',
   walled: 'Only keeps inside a fully closed wall count. Enclose more of them for more points.',
   sappers: 'Troop barges land sappers who dig at your walls. Wall them in or shell them.',
   scorch: 'Fire galleys scorch the ground. You cannot lay stone there until it cools.',

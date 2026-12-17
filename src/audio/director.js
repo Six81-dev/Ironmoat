@@ -118,6 +118,9 @@ export class SoundDirector {
         case 'rotate':
           s.rotate();
           break;
+        case 'stonesCrumbled':
+          s.wallBroken(0, 0.7);
+          break;
         case 'pieceDropped':
           s.stoneDrop(0, ev.newlyClaimed);
           break;
