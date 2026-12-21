@@ -63,7 +63,7 @@ resolution by itself when frames run slow (`src/render/resolution.js`).
 
 The title screen has a **Graphics** setting (Low, Medium, High). It is picked
 automatically on first load from the device and remembered. Low turns off
-post-processing and soft shadows, halves texture size and caps particles.
+post-processing and soft shadows and caps particles.
 
 ## The campaign
 
