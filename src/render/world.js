@@ -7,7 +7,6 @@ import {
   COLORS,
   MATS,
   makeKeep,
-  makeSapper,
   makeBonusPlot,
   waveFlag,
   boulderGeometry,
@@ -15,7 +14,8 @@ import {
   mat,
 } from './models.js';
 import { clonePbr } from './materials.js';
-import { makeWeapon, makeProjectile } from './weapons.js';
+import { makeWeapon, prewarmWeapon, makeProjectile } from './weapons.js';
+import { makeSapper, animateSapper } from './troops.js';
 import { makeShip, animateShip, prewarmFleet } from './fleet.js';
 import { Effects } from './effects.js';
 import { Environment } from './environment.js';
@@ -390,6 +390,7 @@ export class WorldView {
     this.env.apply(game.stage, cx, cz);
     // Build this era's ship models now, not mid-wave on first spawn.
     prewarmFleet(game.stage);
+    prewarmWeapon(game.era.id);
     if (this.post) this.post.setEra(this.env.current);
 
     this.field = makeHeightField(game.map, w, h, game.map.seed ?? 1);
@@ -933,7 +934,7 @@ export class WorldView {
       const tz = sp.y + 0.5;
       const ground = Math.max(WATER_Y - 0.1, this.heightAt(tx, tz));
       if (!v) {
-        v = makeSapper();
+        v = makeSapper(g.stage);
         v.group.position.set(tx, ground, tz);
         this.root.add(v.group);
         this.sapperViews.set(sp.id, v);
@@ -950,8 +951,7 @@ export class WorldView {
       }
       p.y += (ground - p.y) * Math.min(1, dt * 8);
       const working = sp.digTarget >= 0 || sp.wreckTimer > 0;
-      v.body.position.y = dist > 0.01 ? Math.abs(Math.sin(this.time * 12 + sp.id)) * 0.05 : 0;
-      v.pick.rotation.x = working ? Math.sin(this.time * 14) * 1.1 : 0;
+      animateSapper(v, this.time, sp.id, dist > 0.01, working);
       if (working && sp.digTarget >= 0) {
         const wx = sp.digTarget % g.w;
         const wy = (sp.digTarget - wx) / g.w;

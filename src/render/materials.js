@@ -165,6 +165,20 @@ export function pbr(color, { surface = 'plain', scale, normalScale, ...opts } = 
   return m;
 }
 
+// A material that samples a texture set through the model's own UVs, for
+// surfaces with a direction, such as the grain of a beam (parts.js sets it).
+export function uvPbr(color, kind, { normalScale = 0.6, ...opts } = {}) {
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, ...opts });
+  if (quality().textures) {
+    const set = textureSet(kind, 1);
+    m.map = set.map;
+    m.normalMap = set.normalMap;
+    m.roughnessMap = set.ormMap;
+    m.normalScale.set(normalScale, normalScale);
+  }
+  return m;
+}
+
 // Clone that keeps the triplanar patch (Material.clone drops onBeforeCompile).
 export function clonePbr(m) {
   const c = m.clone();

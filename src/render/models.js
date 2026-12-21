@@ -34,6 +34,8 @@ export const MATS = {
   stoneDark: mat(0xaba393, { surface: 'stone' }),
   // Castle stone, for geometry with shading baked into vertex colors.
   masonry: mat(0xf4ead6, { surface: 'stone', vertexColors: true }),
+  // Single cut stones, whose joints are modelled rather than painted.
+  slab: mat(0xbfae8c, { surface: 'plain', scale: 2.2, normalScale: 1, roughness: 0.95, vertexColors: true }),
   rock: mat(0xffffff, { surface: 'rock', roughness: 0.95 }),
   wood: mat(woodTint(0x7a5636), { surface: 'wood' }),
   woodDark: mat(woodTint(0x553a28), { surface: 'wood' }),
@@ -45,7 +47,6 @@ export const MATS = {
   skin: mat(0xd9a77c, { roughness: 0.7 }),
   tunic: mat(0xa02a22, { surface: 'cloth', scale: 3 }),
   leather: mat(0x6a4a2e, { surface: 'plain', roughness: 0.75 }),
-  door: mat(woodTint(0x4b3424), { surface: 'wood' }),
   gold: mat(0xe8b830, { emissive: 0x7a5200, metalness: 1, roughness: 0.25 }),
   ammo: mat(0xc8c2b8, { surface: 'rock' }),
   enemyAmmo: mat(0x38342f, { surface: 'metal', metalness: 0.6, roughness: 0.6 }),
@@ -97,10 +98,12 @@ export function mergeByMaterial(root) {
     }
     for (const list of buckets.values()) {
       if (list.length < 2) continue;
+      const names = ['position', 'normal', 'uv'];
+      if (list[0].material.vertexColors) names.push('color');
       const geos = list.map((c) => {
         c.updateMatrix();
         const geo = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()).applyMatrix4(c.matrix);
-        for (const name of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geo.deleteAttribute(name);
+        for (const name of Object.keys(geo.attributes)) if (!names.includes(name)) geo.deleteAttribute(name);
         geo.clearGroups();
         return geo;
       });
@@ -160,117 +163,6 @@ export function waveFlag(mesh, time, phase = 0, amp = 0.05) {
   }
   pos.needsUpdate = true;
   mesh.geometry.computeVertexNormals();
-}
-
-// Catapult emplacement: 2x2 footprint, faces +x. `arm` pivots about z.
-export function makeCatapult() {
-  const g = new THREE.Group();
-  g.add(platform());
-  const turret = new THREE.Group();
-  turret.position.y = 0.2;
-  g.add(turret);
-  for (const z of [-0.36, 0.36]) {
-    turret.add(boxPart(1.4, 0.13, 0.13, MATS.wood, 0, 0.2, z));
-    turret.add(boxPart(0.13, 0.62, 0.13, MATS.wood, 0.15, 0.55, z));
-    // Iron straps at the joints.
-    for (const y of [0.3, 0.78]) turret.add(boxPart(0.16, 0.045, 0.16, MATS.iron, 0.15, y, z));
-    for (const x of [-0.6, 0.6]) turret.add(boxPart(0.16, 0.16, 0.045, MATS.iron, x, 0.2, z));
-    const brace = boxPart(0.09, 0.5, 0.09, MATS.wood, 0.38, 0.45, z);
-    brace.rotation.z = 0.6;
-    turret.add(brace);
-    for (const x of [-0.55, 0.55]) turret.add(spokedWheel(0.19, 0.08, x, 0.19, z * 1.27));
-  }
-  for (const x of [-0.6, 0.6]) turret.add(boxPart(0.13, 0.13, 0.85, MATS.wood, x, 0.2, 0));
-  turret.add(boxPart(0.13, 0.13, 0.85, MATS.woodDark, 0.15, 0.86, 0)); // stop beam
-  turret.add(boxPart(0.14, 0.16, 0.12, MATS.leather, 0.15, 0.78, 0)); // padding
-  const bundle = part(new THREE.CylinderGeometry(0.1, 0.1, 0.75, 12), MATS.rope, -0.2, 0.28, 0); // torsion bundle
-  bundle.rotation.x = Math.PI / 2;
-  turret.add(bundle);
-  for (const z of [-0.3, 0.3]) {
-    const ring = part(new THREE.TorusGeometry(0.11, 0.025, 6, 14), MATS.iron, -0.2, 0.28, z);
-    turret.add(ring);
-  }
-
-  const arm = new THREE.Group();
-  arm.position.set(-0.2, 0.28, 0);
-  arm.add(boxPart(0.09, 1.05, 0.09, MATS.wood, 0, 0.52, 0));
-  const cup = part(new THREE.SphereGeometry(0.15, 12, 6, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), MATS.woodDark, 0, 1.12, 0);
-  arm.add(cup);
-  const stone = keepApart(part(new THREE.DodecahedronGeometry(0.1, 1), MATS.ammo, 0, 1.13, 0));
-  arm.add(stone);
-  turret.add(arm);
-  arm.rotation.z = 1.15;
-  return { group: g, turret, arm, stone };
-}
-
-// Stone platform shared by emplacements: dressed slabs on a sunk footing.
-export function platform(material = MATS.stone) {
-  const g = new THREE.Group();
-  g.add(part(roundedBox(1.92, 0.4, 1.92, 0.05), material, 0, 0.0, 0));
-  return g;
-}
-
-export function spokedWheel(r, w, x, y, z, material = MATS.woodDark) {
-  const g = new THREE.Group();
-  g.position.set(x, y, z);
-  const rim = part(new THREE.TorusGeometry(r * 0.88, r * 0.13, 6, 16), material);
-  rim.scale.z = w / (r * 0.26);
-  g.add(rim);
-  g.add(part(new THREE.CylinderGeometry(r * 0.22, r * 0.22, w * 1.2, 10), MATS.iron).rotateX(Math.PI / 2));
-  for (let k = 0; k < 6; k++) {
-    const s = part(roundedBox(r * 0.12, r * 1.7, w * 0.5, 0.01), material);
-    s.rotation.z = (k * Math.PI) / 6;
-    g.add(s);
-  }
-  return g;
-}
-
-export function hullGeometry(points, depth) {
-  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
-  const bevel = Math.min(0.05, depth * 0.15);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - bevel * 2, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 4 });
-  geo.translate(0, 0, bevel);
-  geo.rotateX(-Math.PI / 2);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-export function sail(width, height, material) {
-  const geo = new THREE.PlaneGeometry(width, height, 6, 6);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const bulge = 0.14 * (1 - (2 * x) / width) * (1 + (2 * x) / width) * (0.8 + 0.2 * (1 - (2 * y) / height));
-    pos.setZ(i, bulge);
-  }
-  geo.computeVertexNormals();
-  geo.rotateY(Math.PI / 2);
-  const m = new THREE.Mesh(geo, material);
-  m.castShadow = true;
-  return m;
-}
-
-// Sapper: a foot soldier with a pick. About half a tile tall.
-export function makeSapper() {
-  const g = new THREE.Group();
-  const body = new THREE.Group();
-  g.add(body);
-  body.add(boxPart(0.07, 0.16, 0.07, MATS.leather, 0, 0.08, -0.05));
-  body.add(boxPart(0.07, 0.16, 0.07, MATS.leather, 0, 0.08, 0.05));
-  body.add(part(new THREE.CylinderGeometry(0.085, 0.11, 0.22, 10), MATS.tunic, 0, 0.27, 0));
-  body.add(part(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 10), MATS.leather, 0, 0.2, 0)); // belt
-  body.add(part(new THREE.SphereGeometry(0.072, 12, 10), MATS.skin, 0, 0.44, 0));
-  const helm = part(new THREE.SphereGeometry(0.084, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), MATS.iron, 0, 0.46, 0);
-  body.add(helm);
-  body.add(part(new THREE.CylinderGeometry(0.1, 0.1, 0.012, 12), MATS.iron, 0, 0.46, 0)); // brim
-  const pick = new THREE.Group();
-  pick.position.set(0.05, 0.3, 0.12);
-  pick.add(boxPart(0.03, 0.3, 0.03, MATS.wood, 0, 0.1, 0));
-  pick.add(boxPart(0.2, 0.04, 0.04, MATS.iron, 0, 0.25, 0));
-  body.add(pick);
-  mergeByMaterial(g);
-  return { group: g, body, pick };
 }
 
 export function makeBonusPlot() {

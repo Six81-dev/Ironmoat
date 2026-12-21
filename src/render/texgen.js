@@ -157,7 +157,7 @@ function stoneBlocks(seed) {
     let cr = mix(dark[0], light[0], tone);
     let cg = mix(dark[1], light[1], tone);
     let cb = mix(dark[2], light[2], tone);
-    const grime = smooth(0.4, 0.8, n(u * 0.5 + 0.3, v * 0.5)) * 0.15;
+    const grime = smooth(0.4, 0.8, n(u + 0.3, v)) * 0.15;
     cr = mix(mortar[0], cr * (0.9 + f * 0.2) - grime, inMortar);
     cg = mix(mortar[1], cg * (0.9 + f * 0.2) - grime, inMortar);
     cb = mix(mortar[2], cb * (0.9 + f * 0.2) - grime * 0.8, inMortar);
@@ -182,7 +182,7 @@ function roughStone(seed) {
     const c = cells(u, v);
     const crack = smooth(0.0, 0.06, c.f2 - c.f1);
     const t = clamp01(h * 1.3 - 0.15 + (c.id - 0.5) * 0.2);
-    const m = smooth(0.55, 0.75, n(u * 0.5 + 0.21, v * 0.5 + 0.7)) * 0.5;
+    const m = smooth(0.55, 0.75, n(u + 0.21, v + 0.7)) * 0.5;
     px[0] = mix(mix(b[0], a[0], t), moss[0], m) * (0.6 + crack * 0.4);
     px[1] = mix(mix(b[1], a[1], t), moss[1], m) * (0.6 + crack * 0.4);
     px[2] = mix(mix(b[2], a[2], t), moss[2], m) * (0.6 + crack * 0.4);
@@ -222,21 +222,45 @@ function woodPlanks(seed) {
 }
 
 function metal(seed) {
-  // Hammered, slightly pitted iron; neutral so it can be tinted.
-  const n = makeFbm(seed, 4, 5);
-  const dents = makeCells(seed + 1, 8);
+  // Cast and forged metal: near-white so it can be tinted, with a gently
+  // uneven skin, darker staining in the hollows and a few pits.
+  const n = makeFbm(seed, 4, 4);
   const pits = makeFbm(seed + 4, 32, 2);
   return (u, v, px) => {
     const h = n(u, v);
-    const d = dents(u, v);
-    const p = smooth(0.62, 0.75, pits(u, v));
-    const g = 0.62 + (h - 0.5) * 0.25 - p * 0.15;
+    const p = smooth(0.68, 0.78, pits(u, v));
+    const stain = smooth(0.52, 0.3, h);
+    const g = 0.94 - stain * 0.2 - p * 0.12;
     px[0] = g;
-    px[1] = g;
-    px[2] = g * 1.02;
-    px[3] = 0.5 + d.f1 * 0.35 + (h - 0.5) * 0.2 - p * 0.15;
-    px[4] = clamp01(0.42 + (h - 0.5) * 0.3 + p * 0.3);
-    px[5] = 1 - p * 0.4;
+    px[1] = g * (0.99 - stain * 0.02);
+    px[2] = g * (0.98 - stain * 0.05);
+    px[3] = 0.5 + (h - 0.5) * 0.22 - p * 0.08;
+    px[4] = clamp01(0.42 + stain * 0.35 + p * 0.25);
+    px[5] = 1 - p * 0.25;
+  };
+}
+
+function timber(seed) {
+  // Hewn beam: long grain along u, with checks (drying cracks) and knots.
+  // Near-white so it can be tinted. Sampled with UVs that follow each beam.
+  const n = makeFbm(seed, 2, 4);
+  const fine = makeFbm(seed + 3, 32, 2);
+  const knots = makeCells(seed + 5, 3);
+  return (u, v, px) => {
+    const warp = n(u, v) * 2.4;
+    const ring = Math.sin((v * 9 + warp) * Math.PI * 2) * 0.5 + 0.5;
+    const thin = Math.sin((v * 27 + warp * 2) * Math.PI * 2) * 0.5 + 0.5;
+    const crack = smooth(0.93, 0.99, Math.sin((v * 5 + n(u, v + 0.4) * 1.3) * Math.PI * 2) * 0.5 + 0.5) * smooth(0.45, 0.6, n(u * 2, v));
+    const k = knots(u, v);
+    const knot = k.id > 0.55 ? 1 - smooth(0.03, 0.1, k.f1) : 0;
+    const f = fine(u, v);
+    const t = 0.98 - ring * 0.22 - thin * 0.1 - knot * 0.35 - crack * 0.5 + (f - 0.5) * 0.12;
+    px[0] = t;
+    px[1] = t * 0.97;
+    px[2] = t * 0.92;
+    px[3] = 0.6 - ring * 0.12 - crack * 0.5 - knot * 0.1 + (f - 0.5) * 0.1;
+    px[4] = 0.78 + ring * 0.12;
+    px[5] = 1 - crack * 0.5;
   };
 }
 
@@ -248,7 +272,7 @@ function paint(seed) {
   return (u, v, px) => {
     const h = n(u, v);
     const wear = smooth(0.68, 0.74, h);
-    const s = smooth(0.62, 0.8, streak(u * 4, v * 0.25)) * 0.6;
+    const s = smooth(0.62, 0.8, streak(u * 4, v)) * 0.6;
     const base = 0.86 + (h - 0.5) * 0.1;
     px[0] = mix(base, rust[0] * 1.6, s * 0.5) * (1 - wear * 0.3);
     px[1] = mix(base, rust[1] * 1.6, s * 0.5) * (1 - wear * 0.3);
@@ -390,7 +414,7 @@ function dirt(seed) {
   };
 }
 
-export const PAINTERS = { stoneBlocks, roughStone, woodPlanks, metal, paint, cloth, shingles, plain, grass, sand, dirt };
+export const PAINTERS = { stoneBlocks, roughStone, woodPlanks, timber, metal, paint, cloth, shingles, plain, grass, sand, dirt };
 
 // ---- packing ---------------------------------------------------------------
 
