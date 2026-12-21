@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Game, PHASE, stoneBudget } from '../src/game.js';
+import { Game, PHASE, stoneBudget, mendBonus } from '../src/game.js';
 import { CONFIG } from '../src/config.js';
 import { S } from '../src/grid.js';
 
@@ -13,10 +13,18 @@ const quietCfg = () => {
   return cfg;
 };
 
+// The same with no open-keep bonus, so budgets are the base ones.
+const noBonusCfg = () => {
+  const cfg = quietCfg();
+  cfg.mend.stonesPerOpenKeep = 0;
+  cfg.mend.secondsPerOpenKeep = 0;
+  return cfg;
+};
+
 // A game in Mend on its first keep, with `breaks` wall tiles knocked out of
 // the home ring during Siege.
-function mendGame(seed, breaks = 0) {
-  const g = new Game({ seed, cfg: quietCfg() });
+function mendGame(seed, breaks = 0, cfg = noBonusCfg()) {
+  const g = new Game({ seed, cfg });
   const k = g.keeps[0];
   g.chooseKeep(k.x, k.y);
   g.endArm();
@@ -108,5 +116,61 @@ describe('Stray stones crumble', () => {
     g.setStructure(i, S.WALL); // an old wall, not placed this Mend
     g.resolveMend();
     expect(g.structures[i]).toBe(S.WALL);
+  });
+});
+
+describe('Open-keep bonus', () => {
+  it('adds stones and seconds per open keep, up to the cap', () => {
+    const m = { stonesPerOpenKeep: 3, secondsPerOpenKeep: 3, openKeepCap: 3 };
+    expect(mendBonus(0, m)).toEqual({ stones: 0, seconds: 0 });
+    expect(mendBonus(2, m)).toEqual({ stones: 6, seconds: 6 });
+    expect(mendBonus(5, m)).toEqual({ stones: 9, seconds: 9 });
+  });
+
+  it('gives a Mend the bonus for standing keeps not yet held', () => {
+    const { g } = mendGame(35, 0, quietCfg());
+    const open = g.keeps.filter((k) => !k.home && !k.ruined && !k.held).length;
+    expect(open).toBeGreaterThan(0);
+    const b = mendBonus(open, CONFIG.mend);
+    expect(g.stonesLeft).toBe(CONFIG.mend.spare + b.stones);
+    expect(g.stonesBonus).toBe(b.stones);
+    expect(g.phaseLength).toBe(g.cfg.timers.mend + b.seconds);
+  });
+
+  it('gives no bonus once every other keep is held or ruined', () => {
+    const g = new Game({ seed: 36, cfg: quietCfg() });
+    const k = g.keeps[0];
+    g.chooseKeep(k.x, k.y);
+    g.endArm();
+    for (const o of g.keeps) if (o !== k) o.ruined = true;
+    g.endSiege();
+    expect(g.stonesLeft).toBe(CONFIG.mend.spare);
+    expect(g.phaseLength).toBe(g.cfg.timers.mend);
+  });
+
+  it('scores only base stones left unused, never the bonus', () => {
+    const { g } = mendGame(37, 0, quietCfg());
+    const lone = lonelyTile(g);
+    g.piece = { cells: [[0, 0]], size: 1 };
+    g.dropPiece(lone[0], lone[1]);
+    expect(g.stonesBonus).toBeGreaterThan(0);
+    expect(g.stonesLeft).toBe(CONFIG.mend.spare + g.stonesBonus - 1);
+    g.resolveMend();
+    expect(g.lastMend.spare).toBe(CONFIG.mend.spare - 1);
+  });
+
+  it('keeps stones built on another keep\'s ring', () => {
+    const { g, k } = mendGame(38, 0, quietCfg());
+    const other = g.keeps.find((o) => o !== k && !o.held && !o.ruined);
+    const { x0, y0, x1 } = other.ring;
+    const spots = [];
+    for (let x = x0; x <= x1 && spots.length < 3; x++) if (g.canPlacePiece([[0, 0]], x, y0)) spots.push(x);
+    expect(spots.length).toBeGreaterThan(0);
+    for (const x of spots) {
+      g.piece = { cells: [[0, 0]], size: 1 };
+      expect(g.dropPiece(x, y0)).toBe(true);
+    }
+    g.resolveMend();
+    for (const x of spots) expect(g.structures[g.idx(x, y0)]).toBe(S.WALL);
   });
 });

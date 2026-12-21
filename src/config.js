@@ -15,8 +15,10 @@ export const CONFIG = {
   // change, as a fraction), `twistStartDeg` and `tiltStartPx` are how far two
   // fingers must pinch, turn or slide up/down together before zoom, rotate or
   // tilt kicks in. A held D-pad arrow repeats every `padRepeatMs` after
-  // `padDelayMs`.
-  touch: { mendBonus: 5, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3, pinchStart: 0.12, twistStartDeg: 14, tiltStartPx: 22, padDelayMs: 300, padRepeatMs: 110 },
+  // `padDelayMs`. In Mend a finger that goes down within `grabPx` of the
+  // stone drags it instead of the map, and the stone floats `dragLiftPx`
+  // above the fingertip.
+  touch: { mendBonus: 5, grabPx: 36, dragLiftPx: 72, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3, pinchStart: 0.12, twistStartDeg: 14, tiltStartPx: 22, padDelayMs: 300, padRepeatMs: 110 },
 
   map: {
     keepCount: 6,
@@ -277,8 +279,12 @@ export const CONFIG = {
   // Mend's stone budget (Game.endSiege): one stone per `lostPerStone` wall
   // tiles lost since the last Mend, rounded up, plus `spare`. Running out
   // ends Mend after `outOfStonesDelay` seconds. Unused stones score
-  // score.spareStone each; stones that touch no claimed land crumble.
-  mend: { lostPerStone: 3, spare: 8, outOfStonesDelay: 0.8 },
+  // score.spareStone each; stones that touch no claimed land crumble, unless
+  // they sit on or next to a standing keep's ring. Each standing keep other
+  // than home that isn't held yet (at most `openKeepCap`) adds
+  // `stonesPerOpenKeep` stones and `secondsPerOpenKeep` seconds; unused bonus
+  // stones score nothing.
+  mend: { lostPerStone: 3, spare: 8, outOfStonesDelay: 0.8, stonesPerOpenKeep: 3, secondsPerOpenKeep: 3, openKeepCap: 3 },
 
   score: {
     shipPerHit: 100,

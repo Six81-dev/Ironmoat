@@ -106,6 +106,7 @@ export class Game {
     this.wallsLost = 0;
     this.stonesLeft = 0;
     this.stonesGiven = 0;
+    this.stonesBonus = 0; // of stonesGiven, the open-keep bonus (scores nothing unused)
     this.mendPlaced = new Set();
     this.events = [];
     this.sapperField = null;
@@ -846,10 +847,19 @@ export class Game {
     for (const sp of this.sappers) sp.digTarget = -1;
     if (!this.piece) this.piece = randomPiece(this.rng, this.cfg.pieces.weights);
     if (!this.nextPiece) this.nextPiece = randomPiece(this.rng, this.cfg.pieces.weights);
-    this.stonesLeft = this.stonesGiven = stoneBudget(this.wallsLost, this.cfg.mend);
+    // Each standing keep the player doesn't hold yet (besides home) adds
+    // stones and seconds, so walling in another keep is within reach.
+    const bonus = mendBonus(this.openKeeps().length, this.cfg.mend);
+    this.stonesBonus = bonus.stones;
+    this.stonesLeft = this.stonesGiven = stoneBudget(this.wallsLost, this.cfg.mend) + bonus.stones;
     this.wallsLost = 0;
     this.mendPlaced.clear();
-    this.enterPhase(PHASE.MEND, this.cfg.timers.mend);
+    this.enterPhase(PHASE.MEND, this.cfg.timers.mend + bonus.seconds);
+  }
+
+  // Standing keeps, other than home, that the player doesn't hold yet.
+  openKeeps() {
+    return this.keeps.filter((k) => !k.home && !k.ruined && !k.held);
   }
 
   // ---- Sappers -----------------------------------------------------------
@@ -1067,7 +1077,8 @@ export class Game {
   }
 
   // Stones placed this Mend that touch no claimed land (not even corner to
-  // corner) did nothing but fill space: they crumble.
+  // corner) did nothing but fill space: they crumble. Stones on or next to
+  // a standing keep's ring stay, so a ring can be built over two Mends.
   crumbleStray() {
     const tiles = [];
     for (const i of this.mendPlaced) {
@@ -1081,7 +1092,7 @@ export class Game {
           const ny = y + dy;
           if (this.inBounds(nx, ny) && this.claimed[this.idx(nx, ny)]) touches = true;
         }
-      if (!touches) tiles.push(i);
+      if (!touches && !this.nearKeepRing(x, y)) tiles.push(i);
     }
     this.mendPlaced.clear();
     if (!tiles.length) return 0;
@@ -1093,12 +1104,25 @@ export class Game {
     return tiles.length;
   }
 
+  // True when (x, y) is on or next to the starter-ring outline of a standing
+  // keep (anywhere from one tile inside the ring to one tile outside it).
+  nearKeepRing(x, y) {
+    return this.keeps.some((k) => {
+      if (k.ruined) return false;
+      const { x0, y0, x1, y1 } = k.ring;
+      if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) return false;
+      return x <= x0 + 1 || x >= x1 - 1 || y <= y0 + 1 || y >= y1 - 1;
+    });
+  }
+
   resolveMend() {
     const sc = this.cfg.score;
     this.recomputeClaim();
     const crumbled = this.crumbleStray();
-    const spare = Math.max(0, this.stonesLeft);
+    // Unused bonus stones go first, so they never score as spares.
+    const spare = Math.max(0, this.stonesLeft - this.stonesBonus);
     this.stonesLeft = 0;
+    this.stonesBonus = 0;
     const lost = [];
     for (const e of [...this.emplacements]) {
       const ok = [0, 1].every((dy) => [0, 1].every((dx) => this.claimed[this.idx(e.x + dx, e.y + dy)]));
@@ -1220,6 +1244,13 @@ export class Game {
 // Mend (rounded up), plus `spare` for growing the walls.
 export function stoneBudget(wallsLost, cfg) {
   return Math.ceil(wallsLost / cfg.lostPerStone) + cfg.spare;
+}
+
+// Extra Mend stones and seconds for `open` standing keeps the player could
+// still wall in: `stonesPerOpenKeep` and `secondsPerOpenKeep` each, counting at most `openKeepCap` keeps.
+export function mendBonus(open, cfg) {
+  const n = Math.min(Math.max(0, open), cfg.openKeepCap ?? 0);
+  return { stones: n * (cfg.stonesPerOpenKeep ?? 0), seconds: n * (cfg.secondsPerOpenKeep ?? 0) };
 }
 
 class MinHeap {

@@ -51,7 +51,7 @@ describe('Game core loop', () => {
     run(g, CONFIG.timers.siege + 0.2);
     expect(g.phase).toBe(PHASE.MEND);
     expect(g.piece).toBeTruthy();
-    run(g, CONFIG.timers.mend + 0.2);
+    run(g, g.phaseLength + 0.2);
     expect(g.phase).toBe(PHASE.ARM);
     expect(g.lastMend.held).toBe(1);
     expect(g.lastMend.keepPts).toBe(CONFIG.score.homeKeep);
@@ -242,7 +242,7 @@ describe('Phase warning pause', () => {
     expect(g.phase).toBe(PHASE.MEND);
     expect(g.warning).toBe(true);
     expect(g.canPlacePiece(g.piece.cells, 0, 0)).toBe(false);
-    run(g, 2.1 + g.cfg.timers.mend + 0.2);
+    run(g, 2.1 + g.phaseLength + 0.2);
     expect(g.phase).toBe(PHASE.ARM);
     expect(g.warning).toBe(true);
   });

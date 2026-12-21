@@ -26,7 +26,10 @@ const PAN_SPEED = 18; // tiles per second at the default zoom
 //
 // Mend on a touch screen uses a straight top-down view: the stone sits at a
 // pad position that the on-screen D-pad nudges a tile at a time; the Place
-// button drops it, and a tap on the map drops it right there. Twist and tilt
+// button drops it, and a tap on the map drops it right there. A finger that
+// goes down on or near the stone picks it up instead of panning: the stone
+// floats `dragLiftPx` above the fingertip and follows it, and stays where the
+// finger lifts until Place (or a tap on the stone) drops it. Twist and tilt
 // are off so the view stays top-down. A quick two-finger tap rotates the stone.
 export class Input {
   constructor(view, { onPause, touchCfg = CONFIG.touch, touch = false } = {}) {
@@ -36,6 +39,7 @@ export class Input {
     this.touch = touch; // touch-screen play: Mend uses the D-pad
     this.pad = null; // touch Mend: centre of the stone in hand, in tiles
     this.padHold = null; // a held D-pad arrow: { dx, dy, wait }
+    this.grab = null; // touch Mend: { id, moved } while a finger holds the stone
     this.state = { hasCursor: false, fx: 0, fy: 0 };
     this.client = null;
     this.previewKey = '';
@@ -146,6 +150,37 @@ export class Input {
     return ok;
   }
 
+  // True when a finger at (x, y) is on the stone in hand or within
+  // `grabPx` of it (touch Mend), so it picks the stone up instead of panning.
+  onStone(x, y) {
+    if (!this.enabled || !this.padActive()) return false;
+    this.refresh();
+    const s = this.state;
+    const p = this.view.groundPoint(x, y);
+    if (!p || !s.pieceAnchor || !s.pieceCells) return false;
+    // The grab reach in tiles: grabPx on screen, at least one tile.
+    const q = this.view.groundPoint(x + this.touchCfg.grabPx, y);
+    const reach = Math.max(1, q ? Math.hypot(q.x - p.x, q.y - p.y) : 1);
+    return s.pieceCells.some(([cx, cy]) => {
+      const x0 = s.pieceAnchor[0] + cx;
+      const y0 = s.pieceAnchor[1] + cy;
+      const dx = Math.max(x0 - p.x, 0, p.x - (x0 + 1));
+      const dy = Math.max(y0 - p.y, 0, p.y - (y0 + 1));
+      return Math.hypot(dx, dy) <= reach;
+    });
+  }
+
+  // Put the held stone `dragLiftPx` above the finger (less near the top
+  // edge of the screen, so it can still reach the top row).
+  aimLifted(x, y) {
+    const rect = this.view.canvas.getBoundingClientRect();
+    const ly = y - Math.min(this.touchCfg.dragLiftPx, Math.max(0, y - rect.top));
+    const p = this.view.groundPoint(x, ly) || this.view.groundPoint(x, y);
+    if (!p) return;
+    this.pad = [p.x, p.y];
+    this.clampPad();
+  }
+
   onTouchDown(e) {
     if (!this.enabled || !this.game) return;
     const t = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, px: e.clientX, py: e.clientY };
@@ -154,12 +189,15 @@ export class Input {
     if (this.touches.size === 1) {
       this.tapOk = true;
       this.multi = null;
+      this.grab = this.onStone(t.x, t.y) ? { id: e.pointerId, moved: false } : null;
       // Show the keep or weapon ghost under the finger. The Siege reticle
       // stays at the last shot until this turns out to be a tap.
       if (g.phase !== PHASE.SIEGE && !this.padActive()) this.client = [t.x, t.y];
     } else {
-      // A second finger: a pinch, twist, tilt or two-finger tap, never an action.
+      // A second finger: a pinch, twist, tilt or two-finger tap, never an
+      // action. It also lets go of a held stone (it stays where it is).
       this.tapOk = false;
+      this.grab = null;
       if (g.phase !== PHASE.SIEGE) this.client = null;
       this.multi = this.touches.size === 2 ? { t0: e.timeStamp, ok: true } : null;
       this.startPinch();
@@ -206,6 +244,14 @@ export class Input {
     }
     if (this.pinch) {
       this.movePinch();
+    } else if (this.grab && this.grab.id === e.pointerId) {
+      // Dragging the stone: it rides above the fingertip so the finger
+      // doesn't hide it. Inside the tap slop it stays put, so a tap on the
+      // stone drops it where it already is.
+      if (!this.tapOk && this.padActive()) {
+        this.grab.moved = true;
+        this.aimLifted(t.x, t.y);
+      }
     } else if (this.touches.size === 1 && !this.tapOk) {
       // One finger past the tap slop drags the map; the ground under the
       // finger stays under it (including the slop it already moved).
@@ -236,9 +282,16 @@ export class Input {
       }
       return;
     }
+    const grab = this.grab && this.grab.id === e.pointerId ? this.grab : null;
+    if (grab) {
+      this.grab = null;
+    }
     if (this.touches.size > 0 || !g) return;
     if (this.tapOk && !cancelled && this.enabled) {
-      if (this.padActive()) {
+      if (grab && this.padActive()) {
+        // A tap on the stone drops it where it is.
+        this.placePad();
+      } else if (this.padActive()) {
         // Mend: a tap drops the stone where it lands.
         const p = this.view.groundPoint(t.x, t.y);
         if (p) {
