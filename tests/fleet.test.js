@@ -80,4 +80,32 @@ describe('ship models', () => {
     expect(v.oars.morphTargetInfluences).not.toEqual(a);
     expect(v.sails[0].scale.x).not.toBe(s);
   });
+
+  it('stays light enough for phones in every era', () => {
+    for (let era = 1; era <= 6; era++) {
+      for (const type of ['skiff', 'barge', 'galley', 'flagship']) {
+        let calls = 0;
+        let tris = 0;
+        makeShip(type, era).group.traverse((o) => {
+          if (!o.isMesh) return;
+          calls += 1;
+          tris += (o.geometry.index ?? o.geometry.attributes.position).count / 3;
+        });
+        expect(calls, `${type} ${era} draw calls`).toBeLessThanOrEqual(26);
+        expect(tris, `${type} ${era} triangles`).toBeLessThan(24000);
+      }
+    }
+  });
+
+  it('gives every steel ship smoke and keeps its fittings finite', () => {
+    for (const era of [5, 6]) {
+      for (const type of ['skiff', 'barge', 'galley', 'flagship']) {
+        const v = makeShip(type, era);
+        expect(v.smoke.length).toBeGreaterThan(0);
+        v.group.traverse((o) => {
+          if (o.geometry) expect([...o.geometry.attributes.position.array].every(Number.isFinite)).toBe(true);
+        });
+      }
+    }
+  });
 });

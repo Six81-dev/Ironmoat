@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { MATS, part, boxPart, mat, woodTint, keepApart, mergeByMaterial } from './models.js';
 import { qualityId } from './quality.js';
+import { turned, rod, blockGeometry, METAL } from './parts.js';
+import { troopGeometry, TROOP } from './troops.js';
 
 // Enemy ships, styled by era. The roles (skiff, troop barge, fire galley,
 // flagship) stay the same; the era changes the vessel: oared longboats, cogs
@@ -24,12 +26,12 @@ const DIMS = {
 
 // Per-era look. `family` picks the hull form and rig.
 const STYLES = [
-  { family: 'longboat', hull: 0x5e3c22, bottom: 0x2b2420, sail: 0xd9ccb0, stripe: 0xa8322a, trim: 0x3a2818 },
-  { family: 'cog', hull: 0x553620, bottom: 0x2b2420, sail: 0xe0d5bc, cross: true, trim: 0x3a2818 },
-  { family: 'galleon', hull: 0x4a3020, bottom: 0xcfc6b0, sail: 0xe6dfcd, cross: true, band: 0xc9a227, trim: 0x2a1c12, ports: 1 },
-  { family: 'galleon', hull: 0x2e2a28, bottom: 0xb4693a, copper: true, sail: 0xd8d4c8, footBand: 0xa8322a, band: 0xc9a227, trim: 0x1c1a18, ports: 2 },
-  { family: 'ironclad', hull: 0x3d3f44, bottom: 0x6e2a22, band: 0xa8322a, steel: true },
-  { family: 'frigate', hull: 0x7d858c, bottom: 0x6e2a22, band: 0xa8322a, steel: true },
+  { family: 'longboat', hull: 0x7a4e2c, bottom: 0x3a2e26, sail: 0xf0e4c8, stripe: 0xb0352b, trim: 0x4a321e },
+  { family: 'cog', hull: 0x76492a, bottom: 0x3a2e26, sail: 0xf2e8d0, cross: true, trim: 0x45301e },
+  { family: 'galleon', hull: 0x6a4227, bottom: 0xcfc6b0, sail: 0xf4ecd8, cross: true, band: 0xd8ac30, trim: 0x38261a, ports: 1 },
+  { family: 'galleon', hull: 0x3a3430, bottom: 0xb4693a, copper: true, sail: 0xece6d6, footBand: 0xb0352b, band: 0xe6dcc0, trim: 0x26201c, ports: 2 },
+  { family: 'ironclad', hull: 0x34363b, bottom: 0x8a3226, band: 0xb0352b, steel: true },
+  { family: 'frigate', hull: 0x8a939a, bottom: 0x8a3226, band: 0xb0352b, steel: true },
 ];
 
 export function styleFor(stage) {
@@ -47,8 +49,8 @@ const FORMS = {
 
 // Detail per graphics tier.
 const DETAIL = {
-  low: { st: 14, lo: 4, up: 3, wales: 1, rig: false, fine: 0, tube: 3 },
-  medium: { st: 22, lo: 6, up: 4, wales: 2, rig: false, fine: 1, tube: 4 },
+  low: { st: 18, lo: 4, up: 3, wales: 2, rig: true, fine: 1, tube: 3 },
+  medium: { st: 22, lo: 6, up: 4, wales: 2, rig: true, fine: 1, tube: 4 },
   high: { st: 30, lo: 8, up: 5, wales: 3, rig: true, fine: 2, tube: 5 },
 };
 
@@ -61,16 +63,24 @@ function m(color, opts = {}) {
   return cache.get(key);
 }
 const woodM = (color, scale = 3) => m(woodTint(color), { surface: 'wood', scale });
-const clothM = (color) => m(color, { surface: 'cloth', scale: 2.5, side: THREE.DoubleSide, sheen: 0.5, sheenRoughness: 0.8, sheenColor: 0xffffff });
+const clothM = (color) => m(color, { surface: 'cloth', scale: 2.5, side: THREE.DoubleSide });
 
 const FIRE = mat(0xff8a2a, { emissive: 0xff6a10, emissiveIntensity: 5 });
 const LAMP = mat(0xffd27a, { emissive: 0xffb040, emissiveIntensity: 3 });
 const DARK = mat(0x1d1d20, { surface: 'metal', metalness: 0.5 });
 const STEEL = mat(0x5a5e64, { surface: 'metal', metalness: 0.7, roughness: 0.45 });
 const PORT = mat(0x120e0c, { roughness: 1 });
-const WHITE = mat(0xe8e6e0, { roughness: 0.6 });
+const WHITE = mat(0xe8e6e0, { surface: 'plain', roughness: 0.65 });
 const GLASS = mat(0x1b2630, { metalness: 0.6, roughness: 0.15 });
+// Bridge windows, lit from inside so the steel ships read at dusk.
+const LIT = mat(0xffd9a0, { emissive: 0xffb860, emissiveIntensity: 1.1, roughness: 0.3 });
+const CRIMSON = 0xb3261e;
+const GILT = mat(0xe8b43a, { surface: 'plain', metalness: 0.55, roughness: 0.4, side: THREE.DoubleSide });
+const BUFF = mat(0xd9b878, { surface: 'plain', roughness: 0.7 });
+const CANVAS = mat(0xb9ad90, { surface: 'cloth', scale: 3 });
 const ROPE = new THREE.LineBasicMaterial({ color: 0x2a221c });
+const RAIL = new THREE.LineBasicMaterial({ color: 0xcbb486 });
+const RAIL_LIGHT = new THREE.LineBasicMaterial({ color: 0x838b91 });
 
 const cyl = (rt, rb, h, seg, material, x, y, z) => part(new THREE.CylinderGeometry(rt, rb, h, seg), material, x, y, z);
 
@@ -279,6 +289,29 @@ function sailGeo(w, h, bulge, u0 = 0, u1 = 1, v0 = 0, v1 = 1, segs = 6, lift = 0
   return withUv(geo);
 }
 
+// A rayed sun laid onto a sail made by sailGeo, following its belly.
+function sunGeo(w, h, bulge, radius) {
+  const pos = [];
+  const at = (a, r) => {
+    const z = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    const u = z / w + 0.5;
+    const v = y / h + 0.5;
+    return [bulge * (1 - (2 * u - 1) ** 2) * (1 - 0.55 * (2 * v - 1) ** 2) * (1.1 - 0.3 * v) + 0.006, y, z];
+  };
+  const n = 24;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2;
+    const b = ((k + 1) / n) * Math.PI * 2;
+    pos.push(...at(0, 0), ...at(a, radius * 0.55), ...at(b, radius * 0.55));
+    if (k % 2 === 0) pos.push(...at(a, radius * 0.62), ...at((a + b) / 2, radius), ...at(b, radius * 0.62));
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.computeVertexNormals();
+  return withUv(geo);
+}
+
 // Adds a mast with yards and square sails. Sails go in their own group so
 // they can billow. Returns the mast-top position for rigging.
 function mast(ctx, x, height, opts = {}) {
@@ -292,7 +325,8 @@ function mast(ctx, x, height, opts = {}) {
   // Yards braced round a little, as when reaching across the wind.
   sails.rotation.y = opts.brace ?? 0.35;
   const tiers = opts.tiers ?? 1;
-  const sailMat = clothM(st.sail);
+  const boss = ctx.type === 'flagship';
+  const sailMat = clothM(boss ? CRIMSON : st.sail);
   let y0 = deck + height * 0.28;
   const span = (height * 0.68) / tiers;
   for (let k = 0; k < tiers; k++) {
@@ -300,7 +334,7 @@ function mast(ctx, x, height, opts = {}) {
     const h = span * (k === 0 ? 1.02 : 0.95);
     const yc = y0 + h / 2;
     const segs = det.fine ? 8 : 5;
-    const bulge = 0.12 * scale * (1 - k * 0.2);
+    const bulge = 0.19 * scale * (1 - k * 0.2);
     // Yard on top of each sail.
     const yard = cyl(r * 0.55, r * 0.55, w * 1.12, 6, ctx.spar, x + r * 1.5, yc + h / 2, 0);
     yard.rotation.x = Math.PI / 2;
@@ -308,18 +342,20 @@ function mast(ctx, x, height, opts = {}) {
     if (st.stripe && k === 0) {
       const n = 5;
       for (let s = 0; s < n; s++) {
-        const p = part(sailGeo(w, h, bulge, s / n, (s + 1) / n, 0, 1, segs), s % 2 ? clothM(st.stripe) : sailMat, 0, yc, 0);
+        const p = part(sailGeo(w, h, bulge, s / n, (s + 1) / n, 0, 1, segs), s % 2 ? clothM(boss ? 0x8a1f1a : st.stripe) : sailMat, 0, yc, 0);
         sails.add(p);
       }
     } else {
       sails.add(part(sailGeo(w, h, bulge, 0, 1, 0, 1, segs), sailMat, 0, yc, 0));
     }
-    if (st.cross && k === 0 && !opts.plain) {
+    if (boss && k === 0 && !opts.plain) {
+      sails.add(part(sunGeo(w, h, bulge, Math.min(w, h) * 0.3), GILT, 0, yc, 0));
+    } else if (st.cross && k === 0 && !opts.plain) {
       const cm = clothM(0xa8322a);
       sails.add(part(sailGeo(w, h, bulge, 0.43, 0.57, 0.12, 0.92, segs, 0.004), cm, 0, yc, 0));
       sails.add(part(sailGeo(w, h, bulge, 0.18, 0.82, 0.56, 0.7, segs, 0.005), cm, 0, yc, 0));
     }
-    if (st.footBand && k === 0) sails.add(part(sailGeo(w, h, bulge, 0, 1, 0.04, 0.16, segs, 0.004), clothM(st.footBand), 0, yc, 0));
+    if (st.footBand && k === 0 && !boss) sails.add(part(sailGeo(w, h, bulge, 0, 1, 0.04, 0.16, segs, 0.004), clothM(st.footBand), 0, yc, 0));
     y0 += h * 1.02;
   }
   g.add(sails);
@@ -415,10 +451,10 @@ function oarBank(ctx, n, t0, t1, len) {
 function buildHull(ctx) {
   const { g, H, det, st } = ctx;
   const parts = loftHull(H, det);
-  const hullMat = st.steel ? m(st.hull, { surface: 'plain', metalness: 0.35, roughness: 0.55 }) : woodM(st.hull);
+  const hullMat = st.steel ? m(st.hull, { surface: 'plain', metalness: 0.15, roughness: 0.55 }) : woodM(st.hull);
   const bottomMat = st.copper ? m(st.bottom, { surface: 'metal', metalness: 0.8, roughness: 0.45 }) : m(st.bottom, { roughness: 0.8 });
-  const deckMat = st.steel ? m(ctx.family === 'frigate' ? 0x5d6266 : 0x4f4a44, { surface: 'plain', roughness: 0.8 }) : woodM(0x9c7a58, 2.4);
-  const innerMat = st.steel ? hullMat : woodM(0x9a7450);
+  const deckMat = st.steel ? ctx.family === 'frigate' ? m(0x5f676d, { surface: 'plain', roughness: 0.8 }) : woodM(0xa88658, 2.4) : woodM(0xb8925f, 2.4);
+  const innerMat = st.steel ? hullMat : woodM(0xa47c50);
   g.add(part(parts.bottom, bottomMat));
   g.add(part(parts.topsides, hullMat));
   g.add(part(parts.inner, innerMat));
@@ -514,6 +550,18 @@ function sternCastle(ctx, lanterns) {
     g.add(boxPart(0.02, 0.045 * ctx.scale, 0.05, LAMP, xs - 0.008, top - 0.07 * ctx.scale, z));
   }
   g.add(boxPart(0.03, 0.02, w * 0.85, ctx.trim, xs - 0.01, top - 0.035 * ctx.scale, 0));
+  // Gallery: a balcony with a gilded rail, and carved corner posts.
+  const sc = ctx.scale;
+  g.add(boxPart(0.06 * sc, 0.018, w * 0.96, ctx.trim, xs - 0.03 * sc, top - 0.115 * sc, 0));
+  g.add(boxPart(0.014, 0.014, w * 0.96, GILT, xs - 0.055 * sc, top - 0.082 * sc, 0));
+  for (const z of [-0.5, -0.25, 0, 0.25, 0.5]) g.add(boxPart(0.012, 0.035 * sc, 0.012, GILT, xs - 0.055 * sc, top - 0.1 * sc, z * w * 0.92));
+  for (const z of [-0.5, 0.5]) g.add(boxPart(0.03, top - H.deckY + 0.05 * sc, 0.03, GILT, xs + 0.004, (top + H.deckY) / 2 + 0.02 * sc, z * w));
+  // Rail around the quarterdeck.
+  for (const z of [-0.5, 0.5]) {
+    g.add(boxPart(xe - xs, 0.016, 0.016, ctx.trim, (xs + xe) / 2, top + 0.07 * sc, z * w));
+    for (let k = 0; k <= 5; k++) g.add(boxPart(0.012, 0.07 * sc, 0.012, GILT, xs + ((xe - xs) * k) / 5, top + 0.035 * sc, z * w));
+  }
+  g.add(boxPart(0.016, 0.016, w, ctx.trim, xs, top + 0.07 * sc, 0));
   if (lanterns) {
     for (const z of [-w * 0.32, 0, w * 0.32]) {
       g.add(cyl(0.006, 0.006, 0.1, 4, DARK, xs - 0.02, top + 0.05, z));
@@ -543,6 +591,33 @@ function postCurl(ctx, bow) {
   ctx.g.add(part(geo, ctx.trim));
 }
 
+// The longboat flagship's prow: a gilded dragon rearing over the bow.
+function dragonHead(ctx) {
+  const { H, g, scale: s } = ctx;
+  const x = H.x(1, H.rim(1));
+  const y = H.rim(1);
+  const neck = [[-0.05, -0.1], [0.02, 0.06], [0.03, 0.22], [0.0, 0.34], [0.05, 0.42]].map(([a, b]) => new THREE.Vector3(x + a * s, y + b * s, 0));
+  g.add(part(withUv(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(neck), 14, 0.038 * s, 8, false)), woodM(0x9a6236)));
+  for (let k = 0; k < 5; k++) {
+    const p = new THREE.CatmullRomCurve3(neck).getPoint(0.25 + k * 0.15);
+    g.add(part(new THREE.ConeGeometry(0.022 * s, 0.07 * s, 4).rotateZ(1.3), GILT, p.x - 0.045 * s, p.y, 0));
+  }
+  const hx = x + 0.1 * s;
+  const hy = y + 0.44 * s;
+  const at = (geo, m, a, b, c, rz = 0) => {
+    const q = part(geo, m, hx + a * s, hy + b * s, c * s);
+    q.rotation.z = rz;
+    g.add(q);
+  };
+  at(new THREE.SphereGeometry(0.06 * s, 10, 7), GILT, -0.02, 0, 0);
+  at(new THREE.ConeGeometry(0.045 * s, 0.17 * s, 6).rotateZ(-Math.PI / 2), GILT, 0.09, 0.015, 0, -0.1);
+  at(new THREE.ConeGeometry(0.03 * s, 0.12 * s, 6).rotateZ(-Math.PI / 2), GILT, 0.06, -0.045, 0, -0.45);
+  for (const z of [-1, 1]) {
+    at(new THREE.ConeGeometry(0.016 * s, 0.13 * s, 5), GILT, -0.07, 0.07, z * 0.035, 0.75);
+    at(new THREE.SphereGeometry(0.013 * s, 6, 5), FIRE, 0.025, 0.028, z * 0.045);
+  }
+}
+
 // Round shields along the rail (longboats).
 function shields(ctx, n) {
   const { H, g } = ctx;
@@ -570,14 +645,266 @@ function slab(len, w, h, inset, material, x, y, z = 0) {
   return part(withUv(geo), material, x, y, z);
 }
 
-function turret(ctx, x, y, s, material, twin = false) {
-  const g = ctx.g;
-  g.add(slab(0.24 * s, 0.2 * s, 0.09 * s, 0.04 * s, material, x, y));
-  for (const z of twin ? [-0.035 * s, 0.035 * s] : [0]) {
-    const b = cyl(0.014 * s, 0.018 * s, 0.3 * s, 8, material, x + 0.2 * s, y + 0.05 * s, z);
-    b.rotation.z = -Math.PI / 2 + 0.06;
-    g.add(b);
+// A gun turret on a barbette: rounded, sloped front, barrels with open bores.
+function turret(ctx, x, y, s, material, twin = false, dir = 1) {
+  const t = new THREE.Group();
+  t.position.set(x, y, 0);
+  t.rotation.y = dir > 0 ? 0 : Math.PI;
+  ctx.g.add(t);
+  t.add(cyl(0.125 * s, 0.13 * s, 0.035 * s, 16, material, 0, 0.017 * s, 0));
+  const out = [[-0.13, -0.075], [0.04, -0.105], [0.13, -0.05], [0.13, 0.05], [0.04, 0.105], [-0.13, 0.075]];
+  const shape = new THREE.Shape(out.map(([a, b]) => new THREE.Vector2(a * s, b * s)));
+  const house = new THREE.ExtrudeGeometry(shape, { depth: 0.055 * s, bevelEnabled: true, bevelThickness: 0.016 * s, bevelSize: 0.016 * s, bevelSegments: 2 }).rotateX(-Math.PI / 2);
+  t.add(part(house, material, 0, 0.045 * s, 0));
+  t.add(cyl(0.022 * s, 0.024 * s, 0.025 * s, 8, material, -0.05 * s, 0.125 * s, 0.03 * s));
+  for (const z of twin ? [-0.036, 0.036] : [0]) {
+    const b = new THREE.Group();
+    b.position.set(0.1 * s, 0.082 * s, z * s);
+    b.rotation.z = 0.1;
+    t.add(b);
+    turned(b, [[0, 0.024], [0.1, 0.021], [0.1, 0.021], [0.1, 0.016], [0.1, 0.016], [0.29, 0.013], [0.29, 0.018], [0.32, 0.018], [0.32, 0.018], [0.32, 0.008]].map(([a, c]) => [a * s, c * s]), DARK, 0, 0, 0, 8);
   }
+}
+
+// ---- steel ship fittings ---------------------------------------------------
+
+const block = (g, w, h, d, material, x, y, z) => g.add(part(blockGeometry(w, h, d, Math.min(w, h, d) * 0.1), material, x, y + h / 2, z));
+
+// Guard rails along both deck edges: posts and two wires, drawn as lines.
+function railing(ctx, t0 = 0.04, t1 = 0.96) {
+  const { H } = ctx;
+  const pts = [];
+  const n = 16;
+  const hgt = 0.055 * Math.max(1, ctx.scale * 0.8);
+  for (const side of [-1, 1]) {
+    let last = null;
+    for (let k = 0; k <= n; k++) {
+      const t = t0 + ((t1 - t0) * k) / n;
+      const y = H.rim(t);
+      const p = H.side(t, y);
+      const z = side * Math.max(0, p.z - 0.012);
+      pts.push(p.x, y, z, p.x, y + hgt, z);
+      if (last) for (const f of [0.5, 1]) pts.push(last[0], last[1] + hgt * f, last[2], p.x, y + hgt * f, z);
+      last = [p.x, y, z];
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  ctx.g.add(new THREE.LineSegments(geo, ctx.family === 'frigate' ? RAIL_LIGHT : RAIL));
+}
+
+function lifeboat(g, x, y, z, s) {
+  const hull = new THREE.SphereGeometry(0.05 * s, 10, 5, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(1.9, 1, 0.75);
+  g.add(part(hull, WHITE, x, y + 0.055 * s, z));
+  g.add(part(new THREE.SphereGeometry(0.048 * s, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.85, 0.45, 0.72), CANVAS, x, y + 0.055 * s, z));
+  for (const e of [-0.06, 0.06]) rod(g, [x + e * s, y - 0.01, z * 0.86], [x + e * s, y + 0.1 * s, z], 0.005 * s, DARK, 4);
+}
+
+function vent(g, x, y, z, s, material) {
+  g.add(cyl(0.012 * s, 0.012 * s, 0.07 * s, 7, material, x, y + 0.035 * s, z));
+  g.add(part(new THREE.SphereGeometry(0.022 * s, 8, 6), material, x + 0.006 * s, y + 0.075 * s, z));
+  g.add(part(new THREE.CircleGeometry(0.015 * s, 8).rotateY(Math.PI / 2), PORT, x + 0.0285 * s, y + 0.077 * s, z));
+}
+
+function funnel(ctx, x, y, h, r, rake = 0.1) {
+  const f = new THREE.Group();
+  f.position.set(x, y, 0);
+  f.rotation.z = rake;
+  ctx.g.add(f);
+  const up = (pts, material, seg = 16) => f.add(part(new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a * r, b * h)), seg).scale(1.25, 1, 1), material));
+  up([[1.15, 0], [1.15, 0.05], [1, 0.08], [1, 0.74], [1, 0.74]], BUFF);
+  up([[1.03, 0.6], [1.03, 0.7]], m(ctx.st.band));
+  up([[1.01, 0.74], [1.01, 0.96], [1.1, 0.97], [1.1, 1], [0.86, 1], [0.86, 1], [0.8, 0.8], [0, 0.8]], DARK);
+  rod(f, [r * 1.5, 0, 0], [r * 1.5, h * 0.95, 0], 0.006, DARK, 5); // steam pipe
+  ctx.smoke.push(new THREE.Vector3(x - Math.sin(rake) * h, y + h + 0.04, 0));
+}
+
+function poleMast(ctx, x, h, tops = 1) {
+  const { g, H, scale: s } = ctx;
+  const y = H.deckY;
+  g.add(cyl(0.011 * s, 0.02 * s, h, 7, BUFF, x, y + h / 2, 0));
+  for (let k = 0; k < tops; k++) {
+    g.add(cyl(0.055 * s, 0.04 * s, 0.045 * s, 10, BUFF, x, y + h * (0.6 + k * 0.2), 0));
+    g.add(cyl(0.057 * s, 0.057 * s, 0.008 * s, 10, DARK, x, y + h * (0.6 + k * 0.2) + 0.026 * s, 0));
+  }
+  rod(g, [x, y + h * 0.88, -0.16 * s], [x, y + h * 0.88, 0.16 * s], 0.006 * s, DARK, 5);
+  ctx.mastTops.push(new THREE.Vector3(x, y + h, 0));
+}
+
+// Steam ironclad: black hull, buff upperworks, turrets fore and aft.
+function ironclad(ctx, L, W) {
+  const { g, H, scale: s, type } = ctx;
+  const deck = H.deckY;
+  const big = type === 'flagship';
+  const plank = woodM(0xb08a5c, 2.4);
+  if (type === 'barge') {
+    block(g, 0.3, 0.18, W * 0.5, BUFF, -L * 0.33, deck, 0);
+    block(g, 0.34, 0.022, W * 0.56, DARK, -L * 0.33, deck + 0.18, 0);
+    g.add(boxPart(0.012, 0.04, W * 0.38, LIT, -L * 0.33 + 0.152, deck + 0.125, 0));
+    funnel(ctx, -L * 0.42, deck + 0.16, 0.34, 0.05, 0.05);
+    for (const z of [-1, 1]) for (const t of [0.3, 0.45, 0.6]) {
+      const p = H.side(t, H.rim(t) - 0.05);
+      g.add(part(new THREE.TorusGeometry(0.035, 0.013, 5, 10), DARK, p.x, H.rim(t) - 0.05, z * (p.z + 0.012)));
+    }
+    railing(ctx, 0.05, 0.3);
+    return;
+  }
+  // Superstructure in two decks with planked tops.
+  const len = L * 0.4;
+  const cx = -L * 0.03;
+  block(g, len, 0.12 * s, W * 0.6, BUFF, cx, deck, 0);
+  block(g, len + 0.03, 0.014 * s, W * 0.66, plank, cx, deck + 0.12 * s, 0);
+  const y1 = deck + 0.134 * s;
+  // Casemate guns poking out of the sides.
+  const n = big ? 4 : 2;
+  for (let k = 0; k < n; k++) {
+    const x = cx - len / 2 + (len * (k + 0.5)) / n;
+    for (const z of [-1, 1]) {
+      g.add(cyl(0.04 * s, 0.04 * s, 0.09 * s, 12, BUFF, x, deck + 0.06 * s, z * W * 0.3));
+      rod(g, [x, deck + 0.065 * s, z * W * 0.3], [x + 0.09 * s, deck + 0.075 * s, z * (W * 0.3 + 0.1 * s)], 0.011 * s, DARK, 6);
+    }
+  }
+  // Bridge with a wheelhouse, wings and windows all round.
+  const bx = cx + len * 0.34;
+  block(g, 0.17 * s, 0.09 * s, W * 0.36, BUFF, bx, y1, 0);
+  block(g, 0.12 * s, 0.014 * s, W * 0.74, plank, bx, y1 + 0.09 * s, 0);
+  block(g, 0.11 * s, 0.075 * s, W * 0.28, WHITE, bx, y1 + 0.104 * s, 0);
+  g.add(boxPart(0.114 * s, 0.028 * s, W * 0.285, LIT, bx, y1 + 0.152 * s, 0));
+  block(g, 0.14 * s, 0.012 * s, W * 0.32, DARK, bx, y1 + 0.179 * s, 0);
+  const funnels = big ? 2 : 1;
+  for (let k = 0; k < funnels; k++) funnel(ctx, cx + (big ? 0.1 - k * 0.36 : -0.04) * s * 0.8, y1, 0.4 * s, 0.062 * s);
+  for (const z of [-1, 1]) {
+    for (let k = 0; k < (big ? 3 : 1); k++) lifeboat(g, cx - len * 0.36 + k * 0.17 * s, y1, z * W * 0.33, s * 0.95);
+    vent(g, cx + len * 0.14, y1, z * W * 0.17, s, BUFF);
+    vent(g, cx - len * 0.12, y1, z * W * 0.2, s, BUFF);
+  }
+  poleMast(ctx, L * 0.13, 0.88 * s, big ? 2 : 1);
+  if (big) poleMast(ctx, -L * 0.27, 0.72 * s, 1);
+  g.add(flag(ctx, L * 0.13, deck + 0.88 * s + 0.03, 0xb0352b, 0.18 * s, 0.1 * s));
+  if (type !== 'galley') turret(ctx, -L * 0.33, deck, s * (big ? 1.05 : 0.8), BUFF, big, -1);
+  // Anchor and capstan on the foredeck, portholes along the hull.
+  g.add(cyl(0.022 * s, 0.028 * s, 0.045 * s, 8, DARK, L * 0.38, deck + 0.022 * s, 0));
+  for (let k = 0; k < 9; k++) {
+    const t = 0.16 + k * 0.085;
+    const y = WL + 0.62 * (H.rim(t) - WL);
+    const p = H.side(t, y);
+    for (const z of [-1, 1]) g.add(part(new THREE.CylinderGeometry(0.011 * s, 0.011 * s, 0.008, 8).rotateX(Math.PI / 2), METAL.brass, p.x, y, z * (p.z + 0.003)));
+  }
+  railing(ctx);
+}
+
+// Missile-age warship: clean sloped decks bristling with sensors.
+function frigate(ctx, L, W) {
+  const { g, H, scale: s, type } = ctx;
+  const deck = H.deckY;
+  const grey = m(0x9aa3aa, { surface: 'plain', roughness: 0.6 });
+  const greyD = m(0x727a81, { surface: 'plain', roughness: 0.65 });
+  const red = m(0xb0352b, { surface: 'plain' });
+  if (type === 'barge') {
+    // Landing craft: wheelhouse aft, ribbed sides, roof lamps.
+    g.add(slab(0.32, W * 0.52, 0.2, 0.03, grey, -L * 0.35, deck));
+    g.add(boxPart(0.014, 0.045, W * 0.36, LIT, -L * 0.35 + 0.155, deck + 0.145, 0));
+    for (const z of [-1, 1]) {
+      g.add(boxPart(0.2, 0.045, 0.014, LIT, -L * 0.35, deck + 0.145, z * (W * 0.26 - 0.016)));
+      for (let k = 0; k < 7; k++) {
+        const t = 0.32 + k * 0.09;
+        const p = H.side(t, H.rim(t));
+        g.add(boxPart(0.018, H.rim(t) - WL, 0.022, greyD, p.x, (H.rim(t) + WL) / 2, z * (p.z + 0.006)));
+      }
+    }
+    rod(g, [-L * 0.4, deck + 0.2, 0], [-L * 0.4, deck + 0.46, 0], 0.01, DARK, 6);
+    g.add(boxPart(0.02, 0.03, 0.14, WHITE, -L * 0.4, deck + 0.38, 0));
+    ctx.smoke.push(new THREE.Vector3(-L * 0.45, deck + 0.24, 0));
+    railing(ctx, 0.05, 0.28);
+    return;
+  }
+  const big = type === 'flagship';
+  // Bridge block, stepped back, with a band of windows.
+  const bx = L * 0.045;
+  g.add(slab(L * 0.24, W * 0.78, 0.15 * s, 0.035 * s, grey, bx, deck));
+  g.add(slab(L * 0.17, W * 0.64, 0.11 * s, 0.03 * s, grey, bx - L * 0.01, deck + 0.15 * s));
+  const front = bx - L * 0.01 + L * 0.085;
+  g.add(boxPart(0.012, 0.036 * s, W * 0.5, LIT, front + 0.002, deck + 0.215 * s, 0));
+  for (const z of [-1, 1]) {
+    const w = boxPart(L * 0.09, 0.036 * s, 0.01, LIT, front - L * 0.05, deck + 0.215 * s, z * (W * 0.32 - 0.0165 * s));
+    w.rotation.x = z * -0.27;
+    g.add(w);
+    // Bridge wings.
+    block(g, 0.06 * s, 0.014 * s, 0.1 * s, greyD, front - 0.05 * s, deck + 0.185 * s, z * W * 0.34);
+  }
+  // Integrated mast: flat radar faces, yard, spinning array on top.
+  const mh = (big ? 0.5 : 0.42) * s;
+  const mx = bx - L * 0.03;
+  const my = deck + 0.26 * s;
+  g.add(part(withUv(new THREE.CylinderGeometry(0.045 * s, 0.1 * s, mh, 4).rotateY(Math.PI / 4)), grey, mx, my + mh / 2, 0));
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2;
+    const face = part(new THREE.CylinderGeometry(0.034 * s, 0.034 * s, 0.012 * s, 8).rotateZ(Math.PI / 2), greyD, 0, 0, 0);
+    face.position.set(mx + Math.cos(a) * 0.055 * s, my + mh * 0.45, Math.sin(a) * 0.055 * s);
+    face.rotation.y = -a;
+    g.add(face);
+  }
+  rod(g, [mx, my + mh * 0.8, -0.13 * s], [mx, my + mh * 0.8, 0.13 * s], 0.007 * s, DARK, 5);
+  for (const z of [-0.12, -0.07, 0.07, 0.12]) rod(g, [mx, my + mh * 0.8, z * s], [mx, my + mh * 0.8 + 0.1 * s, z * s], 0.004 * s, DARK, 4);
+  const radar = keepApart(new THREE.Group());
+  radar.position.set(mx, my + mh + 0.02, 0);
+  radar.add(part(withUv(new THREE.BoxGeometry(0.022 * s, 0.07 * s, 0.26 * s)), DARK, 0, 0.045 * s, 0));
+  radar.add(part(withUv(new THREE.CylinderGeometry(0.018 * s, 0.018 * s, 0.03 * s, 6)), DARK, 0, 0, 0));
+  radar.name = 'radar';
+  g.add(radar);
+  g.add(flag(ctx, mx - 0.06 * s, my + mh * 0.72, 0xb0352b, 0.18 * s, 0.1 * s));
+  // Funnel block with vents and a red band, then the hangar.
+  const fx = -L * 0.13;
+  g.add(slab(L * 0.13, W * 0.58, 0.13 * s, 0.03 * s, grey, fx, deck));
+  g.add(slab(L * 0.085, W * 0.36, 0.13 * s, 0.035 * s, greyD, fx, deck + 0.13 * s));
+  g.add(boxPart(L * 0.055, 0.012, W * 0.18, PORT, fx, deck + 0.262 * s, 0));
+  g.add(slab(L * 0.087, W * 0.335, 0.024 * s, 0.006 * s, red, fx, deck + 0.17 * s));
+  ctx.smoke.push(new THREE.Vector3(fx, deck + 0.3 * s, 0));
+  g.add(slab(L * 0.1, W * 0.66, 0.15 * s, 0.03 * s, grey, -L * 0.24, deck));
+  g.add(boxPart(0.01, 0.1 * s, W * 0.4, greyD, -L * 0.29 - 0.002, deck + 0.055 * s, 0));
+  // Angled missile canisters between mast and funnel.
+  for (const z of [-1, 1]) {
+    for (let k = 0; k < (big ? 4 : 2); k++) {
+      const c = part(new THREE.CylinderGeometry(0.02 * s, 0.02 * s, 0.17 * s, 8).rotateX(Math.PI / 2), greyD, -L * 0.055 + k * 0.028 * s - 0.02 * s, deck + 0.05 * s + (k % 2) * 0.042 * s, z * W * 0.2);
+      c.rotation.x = z * -0.3;
+      g.add(c);
+    }
+    // Boats and close-in guns.
+    const boat = part(new THREE.CapsuleGeometry(0.02 * s, 0.1 * s, 3, 8).rotateZ(Math.PI / 2), m(0xe07a2c, { surface: 'plain' }), fx, deck + 0.06 * s, z * W * 0.335);
+    g.add(boat);
+  }
+  g.add(cyl(0.028 * s, 0.034 * s, 0.05 * s, 10, WHITE, -L * 0.235, deck + 0.175 * s, 0));
+  g.add(part(new THREE.SphereGeometry(0.029 * s, 10, 6), WHITE, -L * 0.235, deck + 0.205 * s, 0));
+  rod(g, [-L * 0.235, deck + 0.185 * s, 0], [-L * 0.235 - 0.1 * s, deck + 0.2 * s, 0], 0.007 * s, DARK, 6);
+  // Vertical launch cells on the foredeck.
+  const vx = L * 0.215;
+  block(g, 0.17 * s, 0.014, 0.17 * s, greyD, vx, deck, 0);
+  for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) g.add(boxPart(0.03 * s, 0.008, 0.04 * s, DARK, vx + (a - 1.5) * 0.04 * s, deck + 0.016, (b - 1) * 0.052 * s));
+  // Flight deck: ring, centre line, and the flagship's helicopter.
+  const px = -L * 0.39;
+  const ring = part(withUv(new THREE.RingGeometry(0.088 * s, 0.104 * s, 24)), WHITE, px, deck + 0.004, 0);
+  ring.rotation.x = -Math.PI / 2;
+  ring.castShadow = false;
+  g.add(ring);
+  g.add(boxPart(0.16 * s, 0.003, 0.01, WHITE, px, deck + 0.004, 0));
+  if (big) helicopter(g, px, deck, s);
+  hullNumber(ctx, big ? '01' : type === 'skiff' ? '27' : '43');
+  railing(ctx);
+}
+
+function helicopter(g, x, y, s) {
+  const body = m(0x4b5355, { surface: 'plain', roughness: 0.6 });
+  g.add(part(new THREE.SphereGeometry(0.05 * s, 12, 8).scale(1.5, 0.95, 0.85), body, x, y + 0.075 * s, 0));
+  g.add(part(new THREE.SphereGeometry(0.04 * s, 10, 6).scale(1, 0.8, 0.9), GLASS, x + 0.042 * s, y + 0.082 * s, 0));
+  rod(g, [x - 0.05 * s, y + 0.09 * s, 0], [x - 0.2 * s, y + 0.105 * s, 0], 0.012 * s, body, 7);
+  g.add(boxPart(0.03 * s, 0.07 * s, 0.008 * s, m(0xb0352b, { surface: 'plain' }), x - 0.2 * s, y + 0.13 * s, 0));
+  g.add(cyl(0.008 * s, 0.008 * s, 0.05 * s, 6, DARK, x, y + 0.14 * s, 0));
+  for (const a of [0.4, 0.4 + Math.PI / 2]) {
+    const blade = boxPart(0.36 * s, 0.005 * s, 0.018 * s, DARK, x, y + 0.165 * s, 0);
+    blade.rotation.y = a;
+    g.add(blade);
+  }
+  for (const z of [-0.035, 0.035]) rod(g, [x - 0.06 * s, y + 0.012, z * s], [x + 0.07 * s, y + 0.012, z * s], 0.005 * s, DARK, 5);
 }
 
 // Hull number painted on both bows (only where a canvas exists).
@@ -612,27 +939,17 @@ function hullNumber(ctx, text) {
 }
 
 function troopsGroup(ctx, n) {
-  const { H, st } = ctx;
   const troops = new THREE.Group();
   troops.name = 'troops';
-  const coat = st.steel ? m(0x5b5a3a, { surface: 'cloth', scale: 3 }) : MATS.tunic;
-  const helm = st.steel ? m(0x4d5a35, { roughness: 0.6 }) : MATS.iron;
-  const y0 = H.deckY;
-  const spots = [];
   const cols = n > 5 ? 3 : 2;
-  const rows = Math.ceil(n / cols);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols && spots.length < n; c++) spots.push([0.05 + r * 0.2 - 0.1, (c / (cols - 1) - 0.5) * 0.44]);
-  for (const [x, z] of spots) {
-    troops.add(cyl(0.055, 0.07, 0.18, 6, coat, x, y0 + 0.09, z));
-    troops.add(part(new THREE.SphereGeometry(0.045, 8, 6), MATS.skin, x, y0 + 0.22, z));
-    const hm = part(new THREE.SphereGeometry(0.055, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), helm, x, y0 + 0.23, z);
-    troops.add(hm);
-    if (ctx.stage <= 4 && ctx.det.fine) troops.add(cyl(0.008, 0.008, 0.42, 4, MATS.woodDark, x + 0.05, y0 + 0.24, z + 0.03));
-    if (ctx.stage >= 5 && ctx.det.fine) {
-      const gun = boxPart(0.16, 0.02, 0.02, DARK, x + 0.06, y0 + 0.15, z + 0.05);
-      gun.rotation.z = 0.5;
-      troops.add(gun);
-    }
+  const geo = troopGeometry(ctx.stage);
+  for (let k = 0; k < n; k++) {
+    const r = Math.floor(k / cols);
+    const c = k % cols;
+    const p = part(geo, TROOP, 0.05 + r * 0.22 - 0.12, ctx.H.deckY, (c / (cols - 1) - 0.5) * 0.46);
+    p.scale.setScalar(0.62);
+    p.rotation.y = ((k * 7) % 5) * 0.12 - 0.24;
+    troops.add(p);
   }
   ctx.g.add(troops);
   return troops;
@@ -702,7 +1019,8 @@ function build(type, stage, armoured, tier) {
 
   const fam = st.family;
   if (fam === 'longboat') {
-    postCurl(ctx, true);
+    if (type === 'flagship') dragonHead(ctx);
+    else postCurl(ctx, true);
     postCurl(ctx, false);
     if (type !== 'barge') shields(ctx, type === 'flagship' ? 7 : 5);
     const masts = type === 'flagship' ? 1 : 1;
@@ -737,117 +1055,25 @@ function build(type, stage, armoured, tier) {
     g.add(bs);
     ctx.bowsprit = 0.27 * scale;
     ctx.bowspritRise = 0.13 * scale;
+    // Gilded figurehead under the bowsprit.
+    if (type !== 'barge') {
+      const fx = H.x(1, H.rim(1));
+      const fh = part(new THREE.CapsuleGeometry(0.026 * scale, 0.1 * scale, 3, 8), GILT, fx + 0.035 * scale, H.rim(1) - 0.045 * scale, 0);
+      fh.rotation.z = -0.75;
+      g.add(fh, part(new THREE.SphereGeometry(0.03 * scale, 8, 6), GILT, fx + 0.085 * scale, H.rim(1) + 0.01 * scale, 0));
+    }
     if (type !== 'barge') gunports(ctx, st.ports, type === 'flagship' ? 8 : type === 'skiff' ? 3 : 5, 0.26, type === 'flagship' ? 0.76 : 0.72);
     if (det.fine && type !== 'skiff' && type !== 'barge') g.add(boxPart(0.12, 0.03, 0.12, ctx.trim, 0.05 * L, deck + 0.015, 0));
     void sternTop;
-  } else if (fam === 'ironclad') {
-    const cm = m(0x4b4e54, { surface: 'plain', metalness: 0.4, roughness: 0.55 });
-    if (type !== 'barge') {
-      // Armoured casemate with gun ports.
-      const len = L * (type === 'flagship' ? 0.42 : 0.34);
-      const cx = -L * 0.06;
-      g.add(slab(len, dm.w * 0.66, 0.15 * scale, 0.07 * scale, cm, cx, deck));
-      const n = type === 'flagship' ? 4 : 3;
-      for (let k = 0; k < n; k++) {
-        const x = cx - len / 2 + (len * (k + 0.5)) / n;
-        for (const s of [-1, 1]) {
-          const port = boxPart(0.045, 0.04, 0.02, PORT, x, deck + 0.07 * scale, s * (dm.w * 0.33 - 0.035 * scale));
-          port.rotation.x = s * 0.45;
-          g.add(port);
-        }
-      }
-      if (det.fine > 1) {
-        for (let k = 0; k <= 6; k++) {
-          for (const s of [-1, 1]) g.add(part(new THREE.SphereGeometry(0.008, 4, 3), DARK, cx - len / 2 + (len * k) / 6, deck + 0.012, s * (dm.w * 0.33 - 0.004)));
-        }
-      }
-      // Pilot house.
-      g.add(boxPart(0.13 * scale, 0.09, 0.13 * scale, cm, cx + len / 2 + 0.08, deck + 0.045, 0));
-    }
-    const funnels = type === 'flagship' ? 2 : 1;
-    for (let k = 0; k < funnels; k++) {
-      const x = (type === 'barge' ? -L * 0.32 : -L * 0.08) - k * 0.42;
-      const base = type === 'barge' ? deck : deck + 0.14 * scale;
-      const h = 0.5 * scale;
-      const fn = cyl(0.075 * scale, 0.085 * scale, h, det.fine ? 12 : 8, m(0x2a2a2c, { surface: 'plain', roughness: 0.7 }), x, base + h / 2, 0);
-      fn.rotation.z = 0.08;
-      g.add(fn);
-      g.add(cyl(0.088 * scale, 0.088 * scale, 0.06, det.fine ? 12 : 8, m(st.band), x - 0.02, base + h * 0.82, 0));
-      ctx.smoke.push(new THREE.Vector3(x - 0.035, base + h + 0.04, 0));
-    }
-    if (type !== 'barge') {
-      const mh = 0.85 * scale;
-      g.add(cyl(0.018, 0.022, mh, 6, DARK, L * 0.16, deck + mh / 2, 0));
-      const yard = cyl(0.01, 0.01, 0.4 * scale, 5, DARK, L * 0.16, deck + mh * 0.82, 0);
-      yard.rotation.x = Math.PI / 2;
-      g.add(yard);
-      g.add(flag(ctx, L * 0.16, deck + mh + 0.04, 0xa8322a, 0.18, 0.1));
-      ctx.mastTops.push(new THREE.Vector3(L * 0.16, deck + mh, 0));
-    }
-    // Plate seams on the topsides.
-    if (det.fine) {
-      for (let k = 1; k < 6; k++) {
-        const t = k / 6;
-        const y = WL + 0.5 * (H.rim(t) - WL);
-        const p = H.side(t, y);
-        for (const s of [-1, 1]) g.add(boxPart(0.008, H.rim(t) - WL, 0.008, DARK, p.x, y, s * (p.z + 0.002)));
-      }
-    }
-  } else if (fam === 'frigate') {
-    const grey = m(0x838b92, { surface: 'plain', roughness: 0.6 });
-    const greyD = m(0x6b7278, { surface: 'plain', roughness: 0.65 });
-    if (type !== 'barge') {
-      const big = type === 'flagship';
-      // Stepped, slope-sided superstructure.
-      const sx = -L * 0.1;
-      const slen = L * (big ? 0.36 : 0.32);
-      g.add(slab(slen, dm.w * 0.74, 0.17 * scale, 0.04 * scale, grey, sx, deck));
-      g.add(slab(slen * 0.55, dm.w * 0.6, 0.13 * scale, 0.04 * scale, grey, sx + slen * 0.18, deck + 0.17 * scale));
-      // Bridge windows.
-      g.add(boxPart(0.015, 0.03 * scale, dm.w * 0.46, GLASS, sx + slen * 0.18 + slen * 0.275, deck + 0.24 * scale, 0));
-      // Pyramid mast with the radar on top.
-      const mh = 0.55 * scale;
-      const mastGeo = new THREE.CylinderGeometry(0.03 * scale, 0.09 * scale, mh, 4);
-      mastGeo.rotateY(Math.PI / 4);
-      g.add(part(withUv(mastGeo), grey, sx + slen * 0.1, deck + 0.3 * scale + mh / 2, 0));
-      const radar = keepApart(new THREE.Group());
-      radar.position.set(sx + slen * 0.1, deck + 0.3 * scale + mh + 0.03, 0);
-      radar.add(part(withUv(new THREE.BoxGeometry(0.03, 0.07 * scale, 0.36 * scale)), DARK, 0, 0.03, 0));
-      radar.add(part(withUv(new THREE.CylinderGeometry(0.02, 0.02, 0.04, 6)), DARK, 0, -0.02, 0));
-      radar.name = 'radar';
-      g.add(radar);
-      // Angular funnel.
-      g.add(slab(0.18 * scale, dm.w * 0.36, 0.16 * scale, 0.03 * scale, greyD, sx - slen * 0.3, deck + 0.17 * scale));
-      ctx.smoke.push(new THREE.Vector3(sx - slen * 0.3, deck + 0.36 * scale, 0));
-      // Missile hatches on the foredeck.
-      if (det.fine) {
-        const vx = L * 0.2;
-        g.add(boxPart(0.2 * scale, 0.012, 0.18 * scale, greyD, vx, deck + 0.006, 0));
-        for (let a = 0; a < 4; a++) for (let b = 0; b < 3; b++) g.add(boxPart(0.035 * scale, 0.006, 0.04 * scale, DARK, vx - 0.075 * scale + a * 0.05 * scale, deck + 0.014, (b - 1) * 0.05 * scale));
-      }
-      // Flight deck marking at the stern.
-      if (big || det.fine) {
-        const ring = part(withUv(new THREE.RingGeometry(0.1 * scale, 0.115 * scale, det.fine ? 24 : 12)), WHITE, -L * 0.4, deck + 0.004, 0);
-        ring.rotation.x = -Math.PI / 2;
-        ring.castShadow = false;
-        g.add(ring);
-      }
-      hullNumber(ctx, type === 'flagship' ? '01' : type === 'skiff' ? '27' : '43');
-      g.add(flag(ctx, sx + slen * 0.1, deck + 0.3 * scale + mh + 0.14, 0xa8322a, 0.16, 0.09));
-    } else {
-      // Landing craft: wheelhouse aft.
-      g.add(slab(0.3, dm.w * 0.5, 0.2, 0.03, grey, -L * 0.36, deck));
-      g.add(boxPart(0.015, 0.03, dm.w * 0.32, GLASS, -L * 0.36 + 0.15, deck + 0.15, 0));
-      ctx.smoke.push(new THREE.Vector3(-L * 0.42, deck + 0.24, 0));
-    }
-  }
+  } else if (fam === 'ironclad') ironclad(ctx, L, dm.w);
+  else frigate(ctx, L, dm.w);
 
   // Bow weapon: a thrower on early boats, a swivel gun, a deck gun, a turret.
   if (type === 'skiff' || type === 'flagship') {
     const bx = L / 2 - L * 0.28;
-    if (fam === 'frigate') turret(ctx, bx, deck, scale, m(0x838b92, { surface: 'plain', roughness: 0.6 }), type === 'flagship');
+    if (fam === 'frigate') turret(ctx, bx + L * 0.05, deck, scale * 0.9, m(0x9aa3aa, { surface: 'plain', roughness: 0.6 }));
     else if (fam === 'ironclad') {
-      turret(ctx, bx, deck, scale, STEEL, type === 'flagship');
+      turret(ctx, bx + L * 0.02, deck, scale * (type === 'flagship' ? 1.05 : 0.85), BUFF, type === 'flagship');
     } else if (fam === 'galleon') {
       g.add(boxPart(0.16 * scale, 0.06, 0.12 * scale, ctx.trim, bx, deck + 0.03, 0));
       const tube = cyl(0.026 * scale, 0.034 * scale, 0.3 * scale, 8, MATS.iron, bx + 0.12 * scale, deck + 0.08, 0);

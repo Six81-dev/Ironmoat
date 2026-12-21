@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MATS, part, mat, mergeByMaterial } from './models.js';
 import { TIMBER, METAL, strut, strap, turned, blockGeometry } from './parts.js';
 
@@ -127,6 +128,20 @@ function flatten(g) {
 }
 
 const templates = new Map();
+
+// One standing figure as a single shared geometry, for troops aboard ships.
+const standing = new Map();
+export const TROOP = SKIN;
+export function troopGeometry(stage) {
+  if (!standing.has(stage)) {
+    const all = figure(stage, true);
+    all.updateMatrixWorld(true);
+    const geos = [];
+    all.traverse((o) => o.isMesh && geos.push(o.geometry.clone().applyMatrix4(o.matrixWorld)));
+    standing.set(stage, mergeGeometries(geos));
+  }
+  return standing.get(stage);
+}
 
 export function makeSapper(stage = 1) {
   if (!templates.has(stage)) templates.set(stage, figure(stage, false));
