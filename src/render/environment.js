@@ -44,14 +44,16 @@ function makeSkyDome(radius, disc = 1) {
 }
 
 // Per-era sky, sun and grade: clear ancient mornings, warm hazy gunpowder
-// afternoons, a smoky industrial day and a cool modern dusk.
+// afternoons, a smoky industrial day and a cool modern dusk. `azim` is the
+// sun's bearing in degrees: 0 is behind the default camera, 90 to the right,
+// so faces turned to the player are lit.
 export const ERA_LIGHT = [
-  { elev: 38, azim: 145, sun: 0xfff0d6, sunI: 3.0, hemiSky: 0xcfe4ff, hemiGround: 0x5a6640, hemiI: 0.55, zenith: 0x5d93d6, ground: 0x5a6a48, fog: 0xa9c9e4, exposure: 0.95, env: 0.9, sat: 1.08, tint: [1.0, 1.0, 1.0] },
-  { elev: 30, azim: 130, sun: 0xffe9c4, sunI: 3.0, hemiSky: 0xd4e2f4, hemiGround: 0x5e6440, hemiI: 0.55, zenith: 0x6c97c8, ground: 0x5e6648, fog: 0xb3c8da, exposure: 0.95, env: 0.9, sat: 1.05, tint: [1.02, 1.0, 0.97] },
-  { elev: 24, azim: 120, sun: 0xffdcaa, sunI: 2.9, hemiSky: 0xdcdcd8, hemiGround: 0x625e40, hemiI: 0.55, zenith: 0x8aa2b8, ground: 0x66604a, fog: 0xc2c3be, exposure: 0.95, env: 0.85, sat: 1.0, tint: [1.04, 1.0, 0.94] },
-  { elev: 20, azim: 110, sun: 0xffcf96, sunI: 2.8, hemiSky: 0xd8d0c4, hemiGround: 0x5e5638, hemiI: 0.55, zenith: 0x9aa3ac, ground: 0x625a46, fog: 0xc4bcae, exposure: 0.95, env: 0.8, sat: 0.97, tint: [1.05, 1.0, 0.92] },
-  { elev: 28, azim: 160, sun: 0xf2e6d2, sunI: 2.5, hemiSky: 0xbcc0c4, hemiGround: 0x4c4c40, hemiI: 0.6, zenith: 0x8a9098, ground: 0x4e4e46, fog: 0xa9abaa, exposure: 0.95, env: 0.8, sat: 0.88, tint: [1.0, 0.99, 0.97] },
-  { elev: 12, azim: 100, sun: 0xffb98a, sunI: 2.7, hemiSky: 0x8fa6c8, hemiGround: 0x3e4438, hemiI: 0.6, zenith: 0x3f5f92, ground: 0x3a4038, fog: 0x8d9cb4, exposure: 1.0, env: 0.9, sat: 1.0, tint: [0.97, 0.98, 1.05] },
+  { elev: 42, azim: 48, sun: 0xfff0d6, sunI: 3.0, hemiSky: 0xcfe4ff, hemiGround: 0x5a6640, hemiI: 0.55, zenith: 0x5d93d6, ground: 0x5a6a48, fog: 0xa9c9e4, exposure: 0.95, env: 0.9, sat: 1.08, tint: [1.0, 1.0, 1.0] },
+  { elev: 38, azim: 54, sun: 0xffe9c4, sunI: 3.0, hemiSky: 0xd4e2f4, hemiGround: 0x5e6440, hemiI: 0.55, zenith: 0x6c97c8, ground: 0x5e6648, fog: 0xb3c8da, exposure: 0.95, env: 0.9, sat: 1.05, tint: [1.02, 1.0, 0.97] },
+  { elev: 32, azim: 60, sun: 0xffdcaa, sunI: 2.9, hemiSky: 0xdcdcd8, hemiGround: 0x625e40, hemiI: 0.55, zenith: 0x8aa2b8, ground: 0x66604a, fog: 0xc2c3be, exposure: 0.95, env: 0.85, sat: 1.0, tint: [1.04, 1.0, 0.94] },
+  { elev: 28, azim: 64, sun: 0xffcf96, sunI: 2.8, hemiSky: 0xd8d0c4, hemiGround: 0x5e5638, hemiI: 0.55, zenith: 0x9aa3ac, ground: 0x625a46, fog: 0xc4bcae, exposure: 0.95, env: 0.8, sat: 0.97, tint: [1.05, 1.0, 0.92] },
+  { elev: 36, azim: 45, sun: 0xf2e6d2, sunI: 2.5, hemiSky: 0xbcc0c4, hemiGround: 0x4c4c40, hemiI: 0.6, zenith: 0x8a9098, ground: 0x4e4e46, fog: 0xa9abaa, exposure: 0.95, env: 0.8, sat: 0.88, tint: [1.0, 0.99, 0.97] },
+  { elev: 20, azim: 70, sun: 0xffb98a, sunI: 2.7, hemiSky: 0x8fa6c8, hemiGround: 0x3e4438, hemiI: 0.6, zenith: 0x3f5f92, ground: 0x3a4038, fog: 0x8d9cb4, exposure: 1.0, env: 0.9, sat: 1.0, tint: [0.97, 0.98, 1.05] },
 ];
 
 export function eraLight(stage) {

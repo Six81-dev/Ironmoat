@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { pbr, clonePbr } from './materials.js';
+import { keepGeometry, KEEP } from './keep.js';
 
 // Every model in Ironmoat is built here from primitives, with PBR materials
 // painted in code. No model or image files.
@@ -31,6 +32,8 @@ export const MATS = {
   // painted art (public/art).
   stone: mat(0xd9d0bf, { surface: 'stone' }),
   stoneDark: mat(0xaba393, { surface: 'stone' }),
+  // Castle stone, for geometry with shading baked into vertex colors.
+  masonry: mat(0xf4ead6, { surface: 'stone', vertexColors: true }),
   rock: mat(0xffffff, { surface: 'rock', roughness: 0.95 }),
   wood: mat(woodTint(0x7a5636), { surface: 'wood' }),
   woodDark: mat(woodTint(0x553a28), { surface: 'wood' }),
@@ -46,6 +49,7 @@ export const MATS = {
   gold: mat(0xe8b830, { emissive: 0x7a5200, metalness: 1, roughness: 0.25 }),
   ammo: mat(0xc8c2b8, { surface: 'rock' }),
   enemyAmmo: mat(0x38342f, { surface: 'metal', metalness: 0.6, roughness: 0.6 }),
+  window: mat(0x3a2408, { emissive: 0xff9a30, emissiveIntensity: 0.7 }),
   slit: mat(0x141210, { roughness: 1 }),
 };
 
@@ -112,123 +116,37 @@ export function mergeByMaterial(root) {
   return root;
 }
 
-function rbox(w, h, d, x, y, z, r) {
-  const g = new RoundedBoxGeometry(w, h, d, 1, r ?? Math.min(w, h, d) * 0.14);
-  g.translate(x, y, z);
-  return g;
-}
-
-// Wall unit: a 1x1 stone section with a foundation that runs below grade
-// (the ground undulates), a walkway lip and four merlons. One geometry, for
-// instancing.
-export function wallGeometry() {
-  const parts = [
-    rbox(1.0, 0.5, 1.0, 0, -0.12, 0, 0.04),
-    rbox(0.94, 0.56, 0.94, 0, 0.32, 0, 0.06),
-    rbox(1.0, 0.07, 1.0, 0, 0.6, 0, 0.03),
-  ];
-  for (const [x, z] of [
-    [-0.33, -0.33],
-    [0.33, -0.33],
-    [-0.33, 0.33],
-    [0.33, 0.33],
-  ]) {
-    parts.push(rbox(0.27, 0.24, 0.27, x, 0.75, z, 0.045));
-  }
-  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
-}
-
-// Keep: 2x2 footprint, centred on the origin.
+// Keep: 2x2 footprint, centred on the origin, gate facing +z. Geometry is
+// shared by every keep (keep.js); materials that change with the holder,
+// hovering or ruin are per keep.
 export function makeKeep() {
   const g = new THREE.Group();
-  // Pennants on the corner towers show who holds the keep (blue when held);
-  // the array is still called `roofs` for the view code.
+  const geo = keepGeometry();
+  // Pennants, banners and the canopy show who holds the keep (blue when
+  // held); the array is still called `roofs` for the view code.
   const roofMat = mat(COLORS.neutralRoof, { surface: 'cloth', side: THREE.DoubleSide, scale: 3 });
   const flagMat = mat(0xe8e2d0, { surface: 'cloth', side: THREE.DoubleSide, scale: 3 });
-  const bodyMat = clonePbr(MATS.stone);
-  g.add(part(roundedBox(1.7, 1.25, 1.7, 0.05), bodyMat, 0, 0.38, 0));
-  // Square corner towers with a corbelled parapet and merlons, as in the art.
-  const towerGeo = roundedBox(0.62, 1.75, 0.62, 0.04);
-  const capGeo = roundedBox(0.74, 0.14, 0.74, 0.03);
-  const merlonGeo = roundedBox(0.17, 0.2, 0.17, 0.025);
-  const poleGeo = new THREE.CylinderGeometry(0.016, 0.02, 0.62, 6);
-  const pennantGeo = new THREE.BufferGeometry();
-  pennantGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.13, 0, 0, -0.13, 0, 0.46, 0, 0], 3));
-  pennantGeo.computeVertexNormals();
-  const corners = [
-    [-0.72, -0.72],
-    [0.72, -0.72],
-    [-0.72, 0.72],
-    [0.72, 0.72],
-  ];
-  for (const [x, z] of corners) {
-    g.add(part(towerGeo, bodyMat, x, 0.62, z));
-    g.add(part(capGeo, bodyMat, x, 1.5, z));
-    for (const [mx, mz] of [
-      [-0.25, -0.25],
-      [0.25, -0.25],
-      [-0.25, 0.25],
-      [0.25, 0.25],
-      [0, -0.25],
-      [0, 0.25],
-      [-0.25, 0],
-      [0.25, 0],
-    ])
-      g.add(part(merlonGeo, bodyMat, x + mx, 1.66, z + mz));
-    g.add(part(poleGeo, MATS.woodDark, x, 1.85, z));
-    const pen = part(pennantGeo, roofMat, x + 0.01, 2.04, z);
-    pen.rotation.y = Math.atan2(z, -x) * 0.25 - 0.3;
-    g.add(pen);
-    // Arrow slits facing outward.
-    const sx = Math.sign(x);
-    const sz = Math.sign(z);
-    g.add(boxPart(0.04, 0.2, 0.06, MATS.slit, x + sx * 0.32, 1.0, z));
-    g.add(boxPart(0.06, 0.2, 0.04, MATS.slit, x, 1.0, z + sz * 0.32));
-  }
-  // Curtain-wall merlons around the roof of the main block.
-  for (let k = 0; k < 4; k++) {
-    for (const t of [-0.3, 0, 0.3]) {
-      const along = k < 2;
-      const sgn = k % 2 ? 1 : -1;
-      g.add(boxPart(0.18, 0.16, 0.18, bodyMat, along ? t : sgn * 0.76, 1.08, along ? sgn * 0.76 : t));
-    }
-  }
-  // Central donjon.
-  g.add(part(roundedBox(0.9, 2.0, 0.9, 0.05), bodyMat, 0, 1.0, 0));
-  for (const [x, z] of [
-    [-0.33, -0.33],
-    [0.33, -0.33],
-    [-0.33, 0.33],
-    [0.33, 0.33],
-    [0, -0.33],
-    [0, 0.33],
-    [-0.33, 0],
-    [0.33, 0],
-  ]) {
-    g.add(boxPart(0.18, 0.2, 0.18, bodyMat, x, 2.08, z));
-  }
-  for (const [x, z] of [
-    [0.46, 0],
-    [-0.46, 0],
-    [0, 0.46],
-    [0, -0.46],
-  ]) {
-    g.add(boxPart(Math.abs(x) > 0 ? 0.04 : 0.08, 0.22, Math.abs(z) > 0 ? 0.04 : 0.08, MATS.slit, x, 1.55, z));
-  }
-  // Gatehouse: timber door with iron bands under a stone arch.
-  g.add(boxPart(0.5, 0.6, 0.1, bodyMat, 0, 0.3, 0.86));
-  g.add(boxPart(0.32, 0.46, 0.06, MATS.door, 0, 0.23, 0.9));
-  for (const y of [0.1, 0.32]) g.add(boxPart(0.34, 0.035, 0.03, MATS.iron, 0, y, 0.94));
-  const pole = part(new THREE.CylinderGeometry(0.022, 0.026, 0.95, 8), MATS.woodDark, 0, 2.6, 0);
-  g.add(pole);
-  g.add(part(new THREE.SphereGeometry(0.04, 10, 8), MATS.gold, 0, 3.09, 0));
-  const flagGeo = new THREE.PlaneGeometry(0.6, 0.34, 10, 3);
-  flagGeo.translate(0.3, 0, 0);
-  const flag = keepApart(part(flagGeo, flagMat, 0.02, 2.88, 0));
+  const bodyMat = clonePbr(MATS.masonry);
+  g.add(part(geo.stone, bodyMat));
+  const flat = (geometry, material) => {
+    const m = part(geometry, material);
+    m.castShadow = false;
+    g.add(m);
+    return m;
+  };
+  const windows = flat(geo.glass, MATS.window);
+  flat(geo.passage, MATS.slit);
+  flat(geo.bars, MATS.iron);
+  g.add(part(geo.poles, MATS.woodDark));
+  const cloth = part(geo.cloth, roofMat);
+  g.add(cloth);
+  g.add(part(new THREE.SphereGeometry(0.045, 10, 8), MATS.gold, 0, KEEP.donjonTop + 1.07, 0));
+  const flagGeo = new THREE.PlaneGeometry(0.85, 0.46, 12, 4);
+  flagGeo.translate(0.425, 0, 0);
+  const flag = part(flagGeo, flagMat, 0.02, KEEP.donjonTop + 0.8, 0);
   flag.userData.base = Float32Array.from(flagGeo.attributes.position.array);
   g.add(flag);
-  mergeByMaterial(g);
-  return { group: g, roofs: g.children.filter((c) => c.material === roofMat), roofMat, flag, flagMat, bodyMat };
+  return { group: g, roofs: [cloth, windows], roofMat, flag, flagMat, bodyMat };
 }
 
 // Ripples a flag or banner mesh made by makeKeep (or any PlaneGeometry whose
@@ -359,7 +277,9 @@ export function makeBonusPlot() {
   const g = new THREE.Group();
   g.add(part(new THREE.CylinderGeometry(0.3, 0.38, 0.3, 12), MATS.stone, 0, 0.0, 0));
   g.add(part(new THREE.CylinderGeometry(0.2, 0.24, 0.12, 12), MATS.stoneDark, 0, 0.2, 0));
-  const gem = keepApart(part(new THREE.OctahedronGeometry(0.17), clonePbr(MATS.gold), 0, 0.55, 0));
+  const gold = clonePbr(MATS.gold);
+  gold.roughness = 0.45; // broad sheen; a mirror finish flares as it turns to the sun
+  const gem = keepApart(part(new THREE.OctahedronGeometry(0.17), gold, 0, 0.55, 0));
   g.add(gem);
   return { group: g, gem };
 }

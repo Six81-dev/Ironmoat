@@ -6,7 +6,6 @@ import { PHASE } from '../game.js';
 import {
   COLORS,
   MATS,
-  wallGeometry,
   makeKeep,
   makeSapper,
   makeBonusPlot,
@@ -24,6 +23,9 @@ import { makeHeightField, buildTerrain, WATER_Y, MARGIN } from './terrain.js';
 import { buildWater } from './water.js';
 import { makePost } from './post.js';
 import { quality } from './quality.js';
+
+import { coreGeometry, sideGeometry, postGeometry, turretGeometry, wallParts } from './walls.js';
+import { ResolutionGovernor } from './resolution.js';
 
 const SHIP_LEN = { skiff: 1.65, barge: 1.85, galley: 2.1, flagship: 3.1 };
 
@@ -71,13 +73,26 @@ const GLIDE_SECS = 0.6;
 // Steepest two-finger tilt (radians from straight down).
 const MIN_TILT = 0.05;
 
+function makeWallMeshes(tiles) {
+  const material = clonePbr(MATS.masonry);
+  const make = (geo, n) => {
+    const m = new THREE.InstancedMesh(geo, material, n);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.count = 0;
+    return m;
+  };
+  return { core: make(coreGeometry(), tiles), side: make(sideGeometry(), tiles * 4), post: make(postGeometry(), tiles * 4), turret: make(turretGeometry(), tiles) };
+}
+
 export class WorldView {
   constructor(container) {
     this.container = container;
     const q = quality();
     this.q = q;
+    this.governor = new ResolutionGovernor(Math.min(window.devicePixelRatio, q.pixelRatio));
     const r = new THREE.WebGLRenderer({ antialias: !q.post, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, q.pixelRatio));
+    r.setPixelRatio(this.governor.ratio);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -391,11 +406,8 @@ export class WorldView {
     this.buildFarTrees(game);
     this.buildScorch(game);
 
-    this.walls = new THREE.InstancedMesh(wallGeometry(), clonePbr(MATS.stone), w * h);
-    this.walls.castShadow = true;
-    this.walls.receiveShadow = true;
-    this.walls.count = 0;
-    this.root.add(this.walls);
+    this.walls = makeWallMeshes(w * h);
+    for (const m of Object.values(this.walls)) this.root.add(m);
     this.wallVersion = -1;
     this.claimVersion = -1;
 
@@ -715,28 +727,43 @@ export class WorldView {
     else this.renderer.render(this.scene, this.camera);
   }
 
+  // Draws the scene at a lower or higher resolution as the frame rate allows.
+  // `dt` is the real time since the last frame.
+  adaptResolution(dt) {
+    if (!this.governor.frame(dt)) return;
+    this.renderer.setPixelRatio(this.governor.ratio);
+    if (this.post) this.post.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
+  }
+
   syncWalls() {
     const g = this.game;
-    let k = 0;
+    const { core, side, post, turret } = this.walls;
+    const isWall = (x, y) => x >= 0 && y >= 0 && x < g.w && y < g.h && g.structures[y * g.w + x] === S.WALL;
+    for (const m of Object.values(this.walls)) m.count = 0;
+    const put = (m, quarter = 0) => {
+      this.dummy.rotation.y = (-quarter * Math.PI) / 2;
+      this.dummy.updateMatrix();
+      m.setMatrixAt(m.count, this.dummy.matrix);
+      m.setColorAt(m.count++, this.tmpColor);
+    };
     for (let i = 0; i < g.structures.length; i++) {
       if (g.structures[i] !== S.WALL) continue;
       const x = i % g.w;
       const y = (i - x) / g.w;
       this.dummy.position.set(x + 0.5, this.heightAt(x + 0.5, y + 0.5) * 0.5, y + 0.5);
-      this.dummy.scale.set(1, 0.94 + hash(i) * 0.12, 1);
-      this.dummy.rotation.y = (Math.floor(hash(i * 3) * 4) * Math.PI) / 2;
-      this.dummy.updateMatrix();
-      this.walls.setMatrixAt(k, this.dummy.matrix);
-      this.tmpColor.setHSL(0.08, 0.1, 0.84 + (hash(i * 5) - 0.5) * 0.14);
-      this.walls.setColorAt(k, this.tmpColor);
-      k++;
+      this.tmpColor.setHSL(0.09, 0.12, 0.93 + (hash(i * 5) - 0.5) * 0.08);
+      const parts = wallParts(isWall, x, y);
+      put(core);
+      for (const k of parts.sides) put(side, k);
+      for (const k of parts.posts) put(post, k);
+      if (parts.turret) put(turret);
     }
-    this.dummy.scale.set(1, 1, 1);
     this.dummy.rotation.set(0, 0, 0);
-    this.walls.count = k;
-    this.walls.instanceMatrix.needsUpdate = true;
-    if (this.walls.instanceColor) this.walls.instanceColor.needsUpdate = true;
-    this.walls.computeBoundingSphere();
+    for (const m of Object.values(this.walls)) {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+    }
     this.wallVersion = this.game.structVersion;
   }
 

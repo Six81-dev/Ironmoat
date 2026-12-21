@@ -120,21 +120,21 @@ function stoneBlocks(seed) {
   // Coursed ashlar: rows of blocks in running bond, chipped edges, mortar.
   const n = makeFbm(seed, 4, 5);
   const fine = makeFbm(seed + 7, 16, 3);
-  const rows = 4;
+  const rows = 6;
   const rnd = mulberry(seed + 3);
   const rowOff = [];
   const blockLen = [];
   for (let r = 0; r < rows; r++) {
     rowOff.push(rnd());
     const cuts = [0];
-    while (cuts[cuts.length - 1] < 1) cuts.push(cuts[cuts.length - 1] + 0.28 + rnd() * 0.22);
+    while (cuts[cuts.length - 1] < 1) cuts.push(cuts[cuts.length - 1] + 0.2 + rnd() * 0.18);
     // Rescale so the row tiles: last cut lands exactly on 1.
     const total = cuts[cuts.length - 1];
     blockLen.push(cuts.map((c) => c / total));
   }
-  const light = hex(0xc4bcae);
-  const dark = hex(0x8d8578);
-  const mortar = hex(0x9c958a);
+  const light = hex(0xe6dcc6);
+  const dark = hex(0xbfb096);
+  const mortar = hex(0x9c8f7a);
   return (u, v, px) => {
     const rv = v * rows;
     const r = Math.min(rows - 1, Math.floor(rv));
@@ -150,8 +150,8 @@ function stoneBlocks(seed) {
     const wob = (n(u, v) - 0.5) * 0.09;
     const edge = Math.min(ex, ey) + wob;
     const blockId = ((r * 31 + k * 17) % 23) / 23;
-    const inMortar = smooth(0.05, 0.1, edge);
-    const bevel = smooth(0.04, 0.22, edge);
+    const inMortar = smooth(0.03, 0.09, edge);
+    const bevel = smooth(0.02, 0.14, edge);
     const tone = clamp01(0.35 + blockId * 0.45 + (n(u * 2, v * 2) - 0.5) * 0.5);
     const f = fine(u, v);
     let cr = mix(dark[0], light[0], tone);
@@ -166,7 +166,7 @@ function stoneBlocks(seed) {
     px[2] = cb;
     px[3] = 0.15 + bevel * 0.6 + (f - 0.5) * 0.18 + (n(u * 3, v * 3) - 0.5) * 0.1;
     px[4] = mix(0.95, 0.78 + (1 - f) * 0.15, inMortar);
-    px[5] = mix(0.45, 1, smooth(0.0, 0.18, edge));
+    px[5] = mix(0.65, 1, smooth(0.0, 0.12, edge));
   };
 }
 

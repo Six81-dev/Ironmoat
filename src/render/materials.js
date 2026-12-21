@@ -140,7 +140,7 @@ export function applyTriplanar(material, set, { scale = 1, normalScale = 1, albe
 
 // Surface kinds and their default texture scale (repeats per world unit).
 const SURFACES = {
-  stone: { kind: 'stoneBlocks', scale: 0.75, normalScale: 0.75 },
+  stone: { kind: 'stoneBlocks', scale: 0.75, normalScale: 0.45 },
   rock: { kind: 'roughStone', scale: 0.6, normalScale: 1.2 },
   wood: { kind: 'woodPlanks', scale: 1.4, normalScale: 0.9 },
   metal: { kind: 'metal', scale: 1.5, normalScale: 0.6 },

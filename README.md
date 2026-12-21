@@ -54,6 +54,13 @@ The look is stylized realism with physically based (PBR) materials:
 - **Post-processing.** Bloom on fire and flashes, a vignette and color grade,
   and multisampled anti-aliasing.
 
+Castle stone is built from chamfered blocks with crease shading baked into
+vertex colors (`src/render/blocks.js`). Wall tiles join into runs, corners and
+turrets (`src/render/walls.js`).
+
+The scene is drawn at the screen's own sharpness (up to 2x) and drops to a lower
+resolution by itself when frames run slow (`src/render/resolution.js`).
+
 The title screen has a **Graphics** setting (Low, Medium, High). It is picked
 automatically on first load from the device and remembered. Low turns off
 post-processing and soft shadows, halves texture size and caps particles.

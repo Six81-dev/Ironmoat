@@ -233,6 +233,7 @@ let last = performance.now();
 const STEP = 0.05;
 const MAX_FRAME = 0.25;
 function frame(now) {
+  view.adaptResolution((now - last) / 1000);
   const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
   last = now;
   if (input.enabled && !paused) {
