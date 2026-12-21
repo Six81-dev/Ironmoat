@@ -27,7 +27,7 @@ function touchPhaseInfo(phase, era) {
         hint: era.id === 'missile' ? 'Tap near a ship to launch at it.' : 'Tap to fire. Lead moving ships.',
       };
     case PHASE.MEND:
-      return { name: 'Mend', hint: 'Move the stone with the arrows, then Place, or tap the map to drop it there.' };
+      return { name: 'Mend', hint: 'Drag the stone or use the arrows, then tap Place. Tapping the map drops it there.' };
     default:
       return phaseInfo(phase, era);
   }
@@ -335,6 +335,11 @@ export class UI {
           if (b) this.banner(b.go, b.sub, 1.2, { strip: e.phase });
           this.warnShown = 0;
           this.phaseTip(e.phase, game);
+          if (e.phase === PHASE.MEND && game.stonesBonus > 0) {
+            const n = game.stonesBonus;
+            const secs = game.phaseLength - game.cfg.timers.mend;
+            this.toast(`Keeps to claim: +${n} stones${secs > 0 ? `, +${secs}s` : ''}`, 'good', TOAST_ICONS.homeChosen);
+          }
           break;
         }
         case 'homeChosen':

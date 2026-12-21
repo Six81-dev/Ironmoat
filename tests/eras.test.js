@@ -121,7 +121,7 @@ describe('Era table', () => {
       }
       run(g, 1);
       expect([PHASE.MEND, PHASE.ARM, PHASE.OVER]).toContain(g.phase);
-      run(g, warn + g.cfg.timers.mend + 1);
+      run(g, warn + g.phaseLength + 1);
       expect([PHASE.ARM, PHASE.SIEGE, PHASE.OVER]).toContain(g.phase);
     }
   });
