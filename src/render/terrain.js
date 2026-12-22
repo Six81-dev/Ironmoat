@@ -5,6 +5,7 @@ import { makeRng } from '../rng.js';
 import { textureSet } from './materials.js';
 import { quality } from './quality.js';
 import { ringGrid } from './ringgrid.js';
+import { eraGround, macroTexture, paintWear } from './ground.js';
 
 // The ground is one continuous height field: flat buildable land, sloping
 // beaches, rocky outcrops and a seabed that deepens away from shore. Past the
@@ -14,7 +15,8 @@ import { ringGrid } from './ringgrid.js';
 
 export const WATER_Y = -0.3;
 export const MARGIN = 26;
-const RES = 2; // vertices per tile
+const RES = 3; // grid lines per tile on and around the board
+const PAD = 6; // tiles past the board that keep the fine grid
 
 // Hills start this many tiles outside the play area.
 const HILL_START = 3;
@@ -114,7 +116,7 @@ export function makeHeightField(map, w, h, seed = 1) {
     return -0.5 - Math.min(d - 1, 7) * 0.16;
   };
 
-  const R = 1.25;
+  const R = 1.7;
   // Returns { height, wGrass, wSand, wRock, wSea } at (x, z).
   const sample = (x, z, out = {}) => {
     const ix = Math.floor(x);
@@ -142,19 +144,16 @@ export function makeHeightField(map, w, h, seed = 1) {
       }
     }
     let hgt = sum / wsum;
-    const own = terrainAt(ix, iz);
     const n1 = fbm(noise, x * 0.18, z * 0.18, 3);
     const n2 = noise(x * 1.3 + 40, z * 1.3 + 40);
-    if (own === T.LAND) {
-      // Keep buildable land close to flat so walls and keeps sit well.
-      hgt = Math.max(hgt, -0.07) + n1 * 0.025;
-    } else if (own === T.ROCK) {
-      hgt += 0.06 + Math.abs(n2) * 0.16;
-    } else if (own === T.SAND) {
-      hgt += n1 * 0.03;
-    } else {
-      hgt += n1 * 0.12 + n2 * 0.03;
-    }
+    const l = land / wsum;
+    const k = rock / wsum;
+    const wet = sea / wsum;
+    // Keep buildable land close to flat so walls and keeps sit well. Every
+    // term fades with its weight, so no tile edge shows in the ground.
+    hgt += (Math.max(hgt, -0.05) - hgt) * smooth(0.3, 0.55, l);
+    hgt += n1 * (0.025 + wet * 0.1) + n2 * wet * 0.05;
+    hgt += smooth(0.2, 0.7, k) * (0.06 + Math.abs(n2) * 0.16);
     // Hills and cliffs beyond the board, only where the ground is dry, so
     // the coast drops steeply into the sea.
     const dry = (land + sandW * 0.3 + rock) / wsum;
@@ -198,11 +197,16 @@ uniform sampler2D tDirt;
 uniform sampler2D nGrass;
 uniform sampler2D nSand;
 uniform sampler2D tTiles;
+uniform sampler2D tMacro;
+uniform sampler2D tWear;
+uniform vec2 eraMud; // mud spread, grass dullness
 uniform vec2 gridSize;
 uniform vec3 claimColor;
 uniform float waterY;
 uniform float gridAlpha;
 vec4 tw;
+vec4 wear;
+float strata;
 float tiles(vec2 t) {
   return texture2D(tTiles, (t + 0.5) / gridSize).r;
 }
@@ -210,24 +214,60 @@ float tiles(vec2 t) {
 
 const TERRAIN_ALBEDO = /* glsl */ `
 vec2 wuv = vWorldP.xz;
+// Two reads of a broad noise, turned against each other so no repeat shows.
+vec3 mA = texture2D(tMacro, wuv * 0.019).rgb;
+vec3 mB = texture2D(tMacro, mat2(0.8, -0.6, 0.6, 0.8) * wuv * 0.057 + 0.37).rgb;
 vec3 cGrass = texture2D(tGrass, wuv * 0.33).rgb;
-cGrass = mix(cGrass, texture2D(tGrass, wuv * 0.071 + 0.3).rgb, 0.35);
-vec3 cSand = texture2D(tSand, wuv * 0.28).rgb;
+cGrass = mix(cGrass, texture2D(tGrass, mat2(0.6, 0.8, -0.8, 0.6) * wuv * 0.117 + 0.3).rgb, 0.45);
+float lum = dot(cGrass, vec3(0.3, 0.6, 0.1));
+// Lush, dry and mossy patches.
+float dry = smoothstep(0.5, 0.95, mA.r * 0.6 + mB.g * 0.5);
+float moss = smoothstep(0.5, 0.9, mB.b * 0.65 + mA.g * 0.4);
+cGrass *= mix(0.82, 1.14, mA.b * 0.5 + mB.r * 0.5);
+cGrass = mix(cGrass, lum * vec3(1.36, 1.18, 0.42), dry * 0.45);
+cGrass = mix(cGrass, lum * vec3(0.55, 1.02, 0.3), moss * 0.6);
+cGrass = mix(cGrass, lum * vec3(1.12, 1.04, 0.66), eraMud.y);
+vec3 cSand = texture2D(tSand, wuv * 0.28).rgb * mix(0.9, 1.08, mB.r);
+// Rock is read from the side on cliffs, where a view from above would smear.
+vec3 rN = abs(normalize(vWorldNormalT));
 vec3 cRock = texture2D(tRock, wuv * 0.4).rgb;
+float cliff = 1.0 - smoothstep(0.6, 0.85, rN.y);
+if (cliff > 0.01) {
+  vec2 side = rN.x > rN.z ? vWorldP.zy : vWorldP.xy;
+  cRock = mix(cRock, texture2D(tRock, side * vec2(0.22, 0.3)).rgb, cliff);
+  strata = sin(vWorldP.y * 2.6 + mB.r * 5.0 + mA.g * 6.0) * 0.5 + 0.5;
+  cRock *= mix(1.0, mix(0.68, 1.2, smoothstep(0.25, 0.7, strata)), cliff);
+}
 vec3 cDirt = texture2D(tDirt, wuv * 0.35).rgb;
+// Worn paths, trampled ground and craters.
+vec2 wearUv = wuv / gridSize;
+float onBoard = step(0.0, wearUv.x) * step(0.0, wearUv.y) * step(wearUv.x, 1.0) * step(wearUv.y, 1.0);
+wear = mix(vec4(0.0, 0.0, 0.5, 0.5), texture2D(tWear, wearUv), onBoard);
 tw = clamp(vSplat, 0.0, 1.0) + vec4(1e-3, 0.0, 0.0, 0.0);
 // Sharpen the blend using texture detail so transitions look natural.
 float hn = texture2D(tDirt, wuv * 0.13).r;
+float bare = max(wear.r, smoothstep(1.0 - eraMud.x * 0.9, 1.25 - eraMud.x * 0.7, mA.g * 0.55 + mB.g * 0.65));
+bare = smoothstep(0.3, 0.7, bare + (hn - 0.5) * 0.7) * min(1.0, bare * 3.0);
+tw.w = max(tw.w, tw.x * bare);
+tw.x *= 1.0 - bare;
 tw.x *= 0.6 + hn;
 tw.y *= 1.4 - hn;
 tw.z = clamp(tw.z * 1.6, 0.0, 1.0);
-tw.w = tw.w * smoothstep(0.35, 0.75, hn + 0.2 * tw.x);
+// Beach grass creeps onto the sand in tongues instead of a straight edge.
+float creep = smoothstep(0.3, 0.7, tw.x / max(1e-3, tw.x + tw.y) + (mB.b - 0.5) * 0.7 + (hn - 0.5) * 0.4);
+float gs = tw.x + tw.y;
+tw.x = gs * creep;
+tw.y = gs * (1.0 - creep);
 tw = max(tw, 0.0);
 tw /= max(1e-3, tw.x + tw.y + tw.z + tw.w);
+cDirt = mix(cDirt, dot(cDirt, vec3(0.3, 0.6, 0.1)) * vec3(1.0, 1.0, 0.92), eraMud.x * 0.8);
+cDirt = mix(cDirt * mix(vec3(1.18, 1.14, 1.05), vec3(0.82, 0.84, 0.82), eraMud.x), cDirt * 0.55, wear.g);
+// Thrown-up earth rims each crater.
+cDirt *= 1.0 + 0.45 * smoothstep(0.02, 0.25, wear.g) * (1.0 - smoothstep(0.25, 0.7, wear.g));
 vec3 ground = cGrass * tw.x + cSand * tw.y + cRock * tw.z + cDirt * tw.w;
-// Wet sand at and below the waterline.
-float wet = 1.0 - smoothstep(waterY - 0.05, waterY + 0.08, vWorldP.y);
-ground *= mix(1.0, 0.62, wet * (tw.y + tw.w));
+// Wet sand at and below the waterline, its edge ragged like the last wave's.
+float wet = 1.0 - smoothstep(waterY + 0.01, waterY + 0.075, vWorldP.y + (mB.g - 0.5) * 0.06);
+ground *= mix(vec3(1.0), vec3(0.56, 0.54, 0.52), wet * (tw.y + tw.w));
 // Deeper seabed fades toward blue-green.
 float deep = smoothstep(waterY - 0.1, waterY - 1.2, vWorldP.y);
 ground = mix(ground, ground * vec3(0.45, 0.62, 0.62), deep);
@@ -264,7 +304,8 @@ const TERRAIN_NORMAL = /* glsl */ `
   vec3 nG = texture2D(nGrass, wuv * 0.33).xyz * 2.0 - 1.0;
   vec3 nS = texture2D(nSand, wuv * 0.28).xyz * 2.0 - 1.0;
   vec3 tn = normalize(mix(nG, nS, tw.y + tw.w * 0.5));
-  tn.xy *= 0.45;
+  tn.xy *= mix(0.3, 0.45, tw.y + tw.w);
+  tn.xy += (wear.ba * 2.0 - 1.0) * 0.9;
   vec3 N = normalize(vWorldNormalT);
   // Top-down projection: texture x -> world x, texture y -> world z.
   vec3 wn = normalize(vec3(tn.x + N.x, abs(tn.z) * N.y, tn.y + N.z));
@@ -283,11 +324,10 @@ function shapeGround(geo, field, sink = 0) {
     field.sample(pos.getX(i), pos.getZ(i), s);
     pos.setY(i, s.height - sink);
     lifted[i] = s.lift;
-    const dirtPatch = Math.max(0, s.noise - 0.15) * 2.2 * s.wGrass;
-    splat[i * 4] = Math.max(0, s.wGrass - dirtPatch);
+    splat[i * 4] = s.wGrass;
     splat[i * 4 + 1] = s.wSand + s.wSea;
     splat[i * 4 + 2] = s.wRock;
-    splat[i * 4 + 3] = dirtPatch + s.wRock * 0.6 + s.wSea * 0.3;
+    splat[i * 4 + 3] = s.wRock * 0.6 + s.wSea * 0.3;
   }
   geo.computeVertexNormals();
   // Steep ground outside the board turns to bare rock, and high ground to
@@ -305,16 +345,36 @@ function shapeGround(geo, field, sink = 0) {
   geo.setAttribute('splat', new THREE.BufferAttribute(splat, 4));
 }
 
+// Grid lines along one axis for a board `n` tiles long, and the inverse: the
+// fractional line index at a coordinate.
+export function gridLines(n) {
+  const out = [];
+  for (let c = -MARGIN; c < -PAD; c++) out.push(c);
+  for (let i = 0; i < (n + PAD * 2) * RES; i++) out.push(-PAD + i / RES);
+  for (let c = n + PAD; c <= n + MARGIN; c++) out.push(c);
+  return out;
+}
+
+export function lineIndex(c, n) {
+  const a = MARGIN - PAD;
+  if (c < -PAD) return Math.max(0, c + MARGIN);
+  if (c < n + PAD) return a + (c + PAD) * RES;
+  return Math.min(a + (n + PAD * 2) * RES + a, a + (n + PAD * 2) * RES + c - n - PAD);
+}
+
 // Builds the ground mesh and the per-tile data texture for a game.
-export function buildTerrain(game, field) {
+export function buildTerrain(game, field, stage = 1) {
   const { w, h } = game;
   const W = w + MARGIN * 2;
   const H = h + MARGIN * 2;
-  const geo = new THREE.PlaneGeometry(W, H, W * RES, H * RES);
-  geo.rotateX(-Math.PI / 2);
-  geo.translate(w / 2, 0, h / 2);
-  shapeGround(geo, field);
+  // Fine where the camera gets close, one quad per tile further out.
+  const gx = gridLines(w);
+  const gz = gridLines(h);
+  const cols = gx.length;
+  const geo = new THREE.PlaneGeometry(1, 1, cols - 1, gz.length - 1);
   const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, gx[i % cols], 0, gz[Math.floor(i / cols)]);
+  shapeGround(geo, field);
 
   const tileData = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) tileData[i * 4 + 1] = game.map.terrain[i] === T.LAND ? 255 : 0;
@@ -327,7 +387,12 @@ export function buildTerrain(game, field) {
   const rock = textureSet('roughStone', 2);
   const dirt = textureSet('dirt', 1);
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+  const wear = paintWear(game, stage, game.map.seed ?? 1);
+  const { mud, dull } = eraGround(stage);
   const uniforms = {
+    tMacro: { value: macroTexture() },
+    tWear: { value: wear.tex },
+    eraMud: { value: new THREE.Vector2(mud, dull) },
     tGrass: { value: grass.map },
     tSand: { value: sand.map },
     tRock: { value: rock.map },
@@ -349,7 +414,7 @@ export function buildTerrain(game, field) {
       .replace('#include <common>', '#include <common>\n' + TERRAIN_FRAG_PARS + 'varying vec3 vWorldNormalT;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + TERRAIN_ALBEDO)
       .replace('#include <normal_fragment_maps>', TERRAIN_NORMAL)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.55, wet * (tw.y + tw.w));');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.95, 0.38, wet * (tw.y + tw.w));');
   };
   mat.customProgramCacheKey = () => 'terrain';
 
@@ -376,15 +441,33 @@ export function buildTerrain(game, field) {
   farMesh.receiveShadow = true;
   farMesh.frustumCulled = false;
 
+  // Fast bilinear lookup on the mesh vertices, for effects and placement.
+  const hv = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) hv[i] = pos.getY(i);
+  const heightAt = (x, z) => {
+    const u = Math.min(cols - 1.001, lineIndex(x, w));
+    const v = Math.min(gz.length - 1.001, lineIndex(z, h));
+    const ix = Math.floor(u);
+    const iz = Math.floor(v);
+    const fx = u - ix;
+    const fz = v - iz;
+    const a = hv[iz * cols + ix];
+    const b = hv[iz * cols + ix + 1];
+    const c = hv[(iz + 1) * cols + ix];
+    const d = hv[(iz + 1) * cols + ix + 1];
+    return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+  };
+
   // Depth below the waterline, for the water shader (foam, color, opacity).
-  const DW = W * 2;
-  const DH = H * 2;
+  const DR = 4;
+  const DW = W * DR;
+  const DH = H * DR;
   const depth = new Uint8Array(DW * DH * 4);
   for (let y = 0; y < DH; y++) {
     for (let x = 0; x < DW; x++) {
-      const wx = -MARGIN + (x + 0.5) / 2;
-      const wz = -MARGIN + (y + 0.5) / 2;
-      const d = WATER_Y - field.heightAt(wx, wz);
+      const wx = -MARGIN + (x + 0.5) / DR;
+      const wz = -MARGIN + (y + 0.5) / DR;
+      const d = WATER_Y - heightAt(wx, wz);
       const i = (y * DW + x) * 4;
       depth[i] = Math.round(Math.min(1, Math.max(0, (d + 0.5) / 2.5)) * 255);
       depth[i + 3] = 255;
@@ -394,25 +477,6 @@ export function buildTerrain(game, field) {
   depthTex.magFilter = depthTex.minFilter = THREE.LinearFilter;
   depthTex.needsUpdate = true;
 
-  // Fast bilinear lookup on the mesh vertices, for effects and placement.
-  const cols = W * RES + 1;
-  const rows = H * RES + 1;
-  const hv = new Float32Array(cols * rows);
-  for (let i = 0; i < pos.count; i++) hv[i] = pos.getY(i);
-  const heightAt = (x, z) => {
-    const gx = Math.min(cols - 1.001, Math.max(0, (x + MARGIN) * RES));
-    const gz = Math.min(rows - 1.001, Math.max(0, (z + MARGIN) * RES));
-    const ix = Math.floor(gx);
-    const iz = Math.floor(gz);
-    const fx = gx - ix;
-    const fz = gz - iz;
-    const a = hv[iz * cols + ix];
-    const b = hv[iz * cols + ix + 1];
-    const c = hv[(iz + 1) * cols + ix];
-    const d = hv[(iz + 1) * cols + ix + 1];
-    return a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
-  };
-
   return {
     mesh,
     farMesh,
@@ -420,14 +484,19 @@ export function buildTerrain(game, field) {
     tileData,
     tTiles,
     uniforms,
+    wear,
     depthTex,
     bounds: { x0: -MARGIN, z0: -MARGIN, W, H },
     setClaimed(claimed) {
       for (let i = 0; i < w * h; i++) tileData[i * 4] = claimed[i] ? 255 : 0;
       tTiles.needsUpdate = true;
     },
+    // Marks tiles something stands on, so ground cover there tucks away.
+    setBuilt(structures) {
+      for (let i = 0; i < w * h; i++) tileData[i * 4 + 2] = structures[i] ? 255 : 0;
+      tTiles.needsUpdate = true;
+    },
   };
 }
 
-export const TERRAIN_RES = RES;
 export { quality };

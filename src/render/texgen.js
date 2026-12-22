@@ -343,13 +343,13 @@ function grass(seed) {
   const n = makeFbm(seed, 4, 5);
   const blades = makeFbm(seed + 1, 64, 2);
   const flowers = makeCells(seed + 2, 14);
-  const a = hex(0x7aa64e);
-  const b = hex(0x4f7d30);
+  const a = hex(0x86a650);
+  const b = hex(0x52742f);
   const dry = hex(0xa3a45a);
   return (u, v, px) => {
     const h = n(u, v);
     const bl = blades(u, v);
-    const d = smooth(0.58, 0.72, n(u * 0.5 + 0.5, v * 0.5 + 0.1));
+    const d = smooth(0.58, 0.72, n(u + 0.5, v + 0.1));
     const t = clamp01(h * 1.2 - 0.1 + (bl - 0.5) * 0.3);
     let r = mix(b[0], a[0], t);
     let g = mix(b[1], a[1], t);
@@ -370,6 +370,26 @@ function grass(seed) {
     px[3] = bl * 0.35 + h * 0.5;
     px[4] = 0.92;
     px[5] = 0.7 + bl * 0.3;
+  };
+}
+
+// A canopy seen close: overlapping leaf clumps with dark gaps between.
+function leaves(seed) {
+  const n = makeFbm(seed, 4, 4);
+  const big = makeCells(seed + 1, 7);
+  const small = makeCells(seed + 2, 17);
+  return (u, v, px) => {
+    const g = big(u, v);
+    const clump = 1 - smooth(0.1, 0.75, g.f1);
+    const s = small(u, v);
+    const leaf = 1 - smooth(0.15, 0.7, s.f1);
+    const t = clamp01(0.25 + clump * 0.35 + leaf * 0.4 + (n(u, v) - 0.5) * 0.4 + (s.id - 0.5) * 0.2);
+    px[0] = mix(0.42, 1.0, t);
+    px[1] = mix(0.5, 1.0, t);
+    px[2] = mix(0.38, 0.82, t);
+    px[3] = clump * 0.5 + leaf * 0.5;
+    px[4] = 0.85;
+    px[5] = 0.45 + t * 0.55;
   };
 }
 
@@ -398,8 +418,8 @@ function sand(seed) {
 function dirt(seed) {
   const n = makeFbm(seed, 4, 5);
   const stones = makeCells(seed + 4, 12);
-  const a = hex(0x8a6c4a);
-  const b = hex(0x5e4630);
+  const a = hex(0x8f7a58);
+  const b = hex(0x62503a);
   return (u, v, px) => {
     const h = n(u, v);
     const s = stones(u, v);
@@ -414,7 +434,7 @@ function dirt(seed) {
   };
 }
 
-export const PAINTERS = { stoneBlocks, roughStone, woodPlanks, timber, metal, paint, cloth, shingles, plain, grass, sand, dirt };
+export const PAINTERS = { stoneBlocks, roughStone, woodPlanks, timber, metal, paint, cloth, shingles, plain, grass, leaves, sand, dirt };
 
 // ---- packing ---------------------------------------------------------------
 

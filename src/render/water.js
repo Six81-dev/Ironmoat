@@ -85,9 +85,14 @@ const FRAG_ALBEDO = /* glsl */ `
   waterDepth = mix(waterDepth, 2.0, step(1e-4, dOut.x + dOut.y));
   float n = wNoise(vWaterP.xz * 2.3 + vec2(uTime * 0.3, uTime * 0.2)) * 0.6 + wNoise(vWaterP.xz * 6.0 - uTime * 0.4) * 0.4;
   // Shoreline foam with lapping bands.
-  float shore = 1.0 - smoothstep(0.0, 0.16 + n * 0.1, waterDepth);
-  float bands = smoothstep(0.55, 0.9, sin(waterDepth * 26.0 - uTime * 2.2 + n * 3.0) * 0.5 + 0.5) * (1.0 - smoothstep(0.05, 0.38, waterDepth));
-  foam = max(shore, bands * 0.7);
+  float slow = wNoise(vWaterP.xz * 0.45 + 7.0);
+  float swash = sin(uTime * 0.7 + slow * 7.0) * 0.022;
+  float shore = (1.0 - smoothstep(0.0, 0.045 + n * 0.05, waterDepth + swash)) * smoothstep(0.1, 0.5, n + 0.1);
+  // Thin broken lines rolling in, closer together as the water shallows.
+  float roll = fract(sqrt(max(waterDepth, 0.0)) * 4.6 + uTime * 0.16 + slow * 1.1 + n * 0.12);
+  float line = smoothstep(0.0, 0.05, roll) * (1.0 - smoothstep(0.05, 0.22, roll));
+  float bands = line * smoothstep(0.3, 0.55, n + slow * 0.3) * (1.0 - smoothstep(0.2, 0.62, waterDepth)) * smoothstep(0.0, 0.04, waterDepth);
+  foam = max(shore * 0.92, bands * 0.75);
   // Ship wakes: a V behind each ship and churn along the hull.
   for (int i = 0; i < ${MAX_SHIPS}; i++) {
     if (i >= shipCount) break;

@@ -147,6 +147,7 @@ const SURFACES = {
   paint: { kind: 'paint', scale: 0.8, normalScale: 0.5 },
   cloth: { kind: 'cloth', scale: 1.5, normalScale: 0.6 },
   shingle: { kind: 'shingles', scale: 2.2, normalScale: 1.2 },
+  leaves: { kind: 'leaves', scale: 1.5, normalScale: 0.9 },
   plain: { kind: 'plain', scale: 1, normalScale: 0.5 },
 };
 
