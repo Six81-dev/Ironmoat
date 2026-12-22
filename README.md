@@ -38,7 +38,7 @@ The look is stylized realism with physically based (PBR) materials:
 
 - **Textures painted in code.** `src/render/texgen.js` paints seamless albedo,
   normal and occlusion/roughness maps for stone, rock, wood, metal, paint,
-  cloth, shingles, grass, sand and dirt. Models sample them by triplanar
+  cloth, shingles, leaves, grass, sand and dirt. Models sample them by triplanar
   projection, so any primitive gets evenly scaled detail without UVs.
 - **Lighting.** A gradient sky with a sun glow is baked into an environment map
   for reflections and fill light, with soft sun shadows and ACES tone mapping.
@@ -47,7 +47,11 @@ The look is stylized realism with physically based (PBR) materials:
   sloping beaches, outcrops, a deepening seabed and woods beyond the play area.
   The sea has moving waves, depth-based color, shoreline foam, ship wakes and
   ripples where shots land. Claimed land is tinted blue with a bright border,
-  and buildable land shows a faint grid.
+  and buildable land shows a faint grid. Paths wear between the keeps, and the
+  later eras churn the grass to mud and leave craters.
+- **Scenery.** Pines, broadleaf trees and bushes, mossy rock outcrops, grass
+  tufts and wildflowers that sway, driftwood, shells and tide rocks, all
+  instanced. Plants tuck away where something is built.
 - **Effects.** Billboard smoke, fire, sparks, dust and spray, physical debris
   that bounces and settles, flash lights, shock rings, projectile trails,
   muzzle blasts, burning ships, scorched ground and crumbling walls.
@@ -178,12 +182,14 @@ as mobile browsers require, and pauses while the tab is hidden.
 | `src/enclosure.js` | The enclosure rule (flood fill) |
 | `src/pieces.js` | Stone piece shapes and rotation |
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
-| `src/render/models.js` | Procedural models (keeps, walls, catapult, sappers, rocks, trees) |
+| `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
 | `src/render/texgen.js` | Procedural PBR texture painting (no DOM, testable) |
 | `src/render/materials.js` | PBR material library and the triplanar shader patch |
 | `src/render/quality.js` | Graphics quality tiers and auto-detection |
 | `src/render/environment.js` | Sky, sun, image-based lighting and per-era light |
 | `src/render/terrain.js` | Height-field terrain, splat shader, claim tint and grid |
+| `src/render/ground.js` | Worn paths, craters and per-era ground |
+| `src/render/scenery.js` | Woods, rocks, grass, flowers and beach finds |
 | `src/render/water.js` | Sea shader: waves, depth color, foam, wakes, ripples |
 | `src/render/particles.js` | Billboard particle pools and the procedural atlas |
 | `src/render/post.js` | Bloom, tone mapping, grade and vignette |
