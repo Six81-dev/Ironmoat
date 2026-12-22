@@ -66,6 +66,7 @@ uniform vec4 ships[${MAX_SHIPS}];
 uniform vec2 shipSize[${MAX_SHIPS}];
 uniform int shipCount;
 uniform vec4 ripples[${MAX_RIPPLES}];
+uniform float sunGlint;
 float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p);
@@ -74,6 +75,25 @@ float wNoise(vec2 p) {
 }
 float waterDepth;
 float foam;
+`;
+
+// Wave normals per pixel rather than per vertex: on the coarse open-sea mesh
+// a vertex normal paints each triangle with its own flat glint.
+const FRAG_NORMAL = /* glsl */ `
+{
+  vec3 wfN = waveField(vWaterP.xz);
+  vec2 wOutN = max(abs(vWaterP.xz - depthBounds.xy - depthBounds.zw * 0.5) - depthBounds.zw * 0.5, 0.0);
+  wfN *= 1.0 - smoothstep(20.0, 90.0, length(wOutN));
+  // Small moving ripples on top break the sun's highlight into sparkles
+  // instead of one smooth sheet following the big wave crests.
+  vec2 rp = vWaterP.xz * 3.1 + vec2(uTime * 0.5, -uTime * 0.35);
+  vec2 rq = vWaterP.xz * 7.3 + vec2(-uTime * 0.6, uTime * 0.45);
+  const float e = 0.08;
+  vec2 rg = vec2(wNoise(rp + vec2(e, 0.0)) - wNoise(rp - vec2(e, 0.0)), wNoise(rp + vec2(0.0, e)) - wNoise(rp - vec2(0.0, e))) * (3.1 / (2.0 * e))
+          + vec2(wNoise(rq + vec2(e, 0.0)) - wNoise(rq - vec2(e, 0.0)), wNoise(rq + vec2(0.0, e)) - wNoise(rq - vec2(0.0, e))) * (7.3 / (2.0 * e)) * 0.5;
+  rg *= 0.007 * (1.0 - smoothstep(20.0, 90.0, length(wOutN)));
+  normal = normalize((viewMatrix * vec4(-wfN.y - rg.x, 1.0, -wfN.z - rg.y, 0.0)).xyz);
+}
 `;
 
 const FRAG_ALBEDO = /* glsl */ `
@@ -135,7 +155,9 @@ export function buildWater(bounds, depthTex, segs) {
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
-    roughness: 0.08,
+    // Glossy enough to read as water, but not a mirror: at 0.08 the low sun
+    // made one tiny, blinding hotspot that bloom then smeared across the sea.
+    roughness: 0.15,
     metalness: 0,
     transparent: true,
     envMapIntensity: 1.1,
@@ -160,6 +182,8 @@ export function buildWater(bounds, depthTex, segs) {
     shipSize: { value: shipSize },
     shipCount: { value: 0 },
     ripples: { value: ripples },
+    // Share of the sun's direct highlight the water keeps (1 = full PBR glare).
+    sunGlint: { value: 0.2 },
   };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -170,7 +194,9 @@ export function buildWater(bounds, depthTex, segs) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.6, foam);');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.6, foam);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= sunGlint;');
   };
   mat.customProgramCacheKey = () => 'water';
   const mesh = new THREE.Mesh(geo, mat);
