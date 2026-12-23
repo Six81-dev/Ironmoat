@@ -5,6 +5,8 @@ import { noise, tone, grains, clang, brass, midiHz } from './synth.js';
 // Weapon and explosion sounds vary by era id:
 // catapult, trebuchet, cannon, mortar, artillery, missile.
 
+const STACK_GAP = 0.05;
+
 const jitter = (v, amt = 0.08) => v * (1 + (Math.random() * 2 - 1) * amt);
 
 export class Sfx {
@@ -18,6 +20,16 @@ export class Sfx {
     const now = this.e.now;
     if (now - (this.last.get(key) ?? -1) < gap) return true;
     this.last.set(key, now);
+    return false;
+  }
+
+  // Two of the same sound within a blink are heard as one, only louder, so the
+  // second is skipped unless it is bigger.
+  stacked(key, size = 0) {
+    const now = this.e.now;
+    const was = this.last.get(key);
+    if (was && now - was.at < STACK_GAP && size <= was.size) return true;
+    this.last.set(key, { at: now, size });
     return false;
   }
 
@@ -178,6 +190,7 @@ export class Sfx {
 
   // An explosion; size 0..1 scales body, length and sub-bass.
   explosion(size, pan = 0, vol = 1) {
+    if (this.stacked('explosion', size)) return;
     const e = this.e;
     const v = this.out({ pan, gain: vol, verb: 0.5, life: 1 + 2 * size });
     if (!v) return;
@@ -208,6 +221,7 @@ export class Sfx {
 
   // A stone or ball hitting ground or masonry.
   crunch(pan = 0, vol = 1, heavy = false) {
+    if (this.stacked('crunch', heavy ? 1 : 0)) return;
     const e = this.e;
     const v = this.out({ pan, gain: vol, verb: 0.3, life: 0.9 });
     if (!v) return;
@@ -218,6 +232,7 @@ export class Sfx {
   }
 
   splash(pan = 0, vol = 1, big = false) {
+    if (this.stacked('splash', big ? 1 : 0)) return;
     const e = this.e;
     const v = this.out({ pan, gain: vol, verb: 0.2, life: big ? 2 : 1.2 });
     if (!v) return;
@@ -313,6 +328,7 @@ export class Sfx {
   // A ship taking a hit: splintering wood, or a ringing steel hull from the
   // ironclad eras on.
   shipHit(stage, pan, vol = 0.8) {
+    if (this.stacked('shipHit')) return;
     const e = this.e;
     const v = this.out({ pan, gain: vol, verb: 0.35, life: 1.2 });
     if (!v) return;

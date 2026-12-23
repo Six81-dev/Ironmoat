@@ -2,6 +2,8 @@
 // Every helper takes the engine, a destination node and a start time, and
 // schedules itself; nothing needs stopping by hand.
 
+import { makeFilter } from './engine.js';
+
 const EPS = 0.0001;
 
 // Attack to `peak`, then an exponential fall to silence over `dur`.
@@ -32,7 +34,7 @@ export function noise(e, dest, t, o = {}) {
   src.buffer = b;
   src.loop = true;
   src.playbackRate.value = rate;
-  const f = ctx.createBiquadFilter();
+  const f = makeFilter(ctx);
   f.type = type;
   f.Q.value = q;
   f.frequency.setValueAtTime(f0, t);
@@ -66,12 +68,39 @@ export function tone(e, dest, t, o = {}) {
 }
 
 // A run of tiny clicks spread over `span` seconds: gravel, crackle, splinters.
+// One noise source serves them all, opened and retuned for each click, so a
+// long patter costs no more than a single burst.
 export function grains(e, dest, t, { count = 8, span = 0.3, f = 2000, spread = 0.6, q = 2, peak = 0.6, dur = 0.03, type = 'bandpass' } = {}) {
-  for (let i = 0; i < count; i++) {
-    const at = t + Math.random() ** 1.6 * span;
-    const ff = f * (1 - spread / 2 + Math.random() * spread);
-    noise(e, dest, at, { type, f0: ff, q, peak: peak * (0.4 + Math.random() * 0.6), dur: dur * (0.5 + Math.random()) });
+  const ctx = e.ctx;
+  const src = ctx.createBufferSource();
+  src.buffer = e.white;
+  src.loop = true;
+  const fl = makeFilter(ctx);
+  fl.type = type;
+  fl.Q.value = q;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(EPS, t);
+  src.connect(fl);
+  fl.connect(g);
+  g.connect(dest);
+  let end = t;
+  for (const c of grainTimes(count, span)) {
+    // Clicks that would run into the last one wait for it.
+    const at = Math.max(t + c, end);
+    const len = dur * (0.5 + Math.random());
+    fl.frequency.setValueAtTime(f * (1 - spread / 2 + Math.random() * spread), at);
+    g.gain.setValueAtTime(EPS, at);
+    g.gain.exponentialRampToValueAtTime(Math.max(EPS, peak * (0.4 + Math.random() * 0.6)), at + 0.004);
+    end = at + 0.004 + len;
+    g.gain.exponentialRampToValueAtTime(EPS, end);
   }
+  src.start(t, Math.random() * (src.buffer.duration - 0.5));
+  src.stop(end + 0.05);
+}
+
+// When each click falls, in order, thinning out toward the end.
+function grainTimes(count, span) {
+  return Array.from({ length: count }, () => Math.random() ** 1.6 * span).sort((a, b) => a - b);
 }
 
 // Metal: a few inharmonic partials ringing out.
@@ -84,7 +113,7 @@ export function clang(e, dest, t, { f = 320, dur = 0.9, peak = 0.35, ratios = [1
 // A lowpassed brass-like note: detuned saws with a filter that opens and closes.
 export function brass(e, dest, t, { f = 220, dur = 0.6, peak = 0.25, bright = 2200, a = 0.05 } = {}) {
   const ctx = e.ctx;
-  const filt = ctx.createBiquadFilter();
+  const filt = makeFilter(ctx);
   filt.type = 'lowpass';
   filt.Q.value = 1.2;
   filt.frequency.setValueAtTime(f * 1.2, t);
