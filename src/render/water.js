@@ -11,6 +11,7 @@ export const MAX_RIPPLES = 12;
 
 const WAVES = /* glsl */ `
 uniform float uTime;
+uniform float uSwell; // 0 calm, 1 a storm
 // Sum of directional sine waves; returns height and its gradient.
 vec3 waveField(vec2 p) {
   float h = 0.0;
@@ -25,8 +26,9 @@ vec3 waveField(vec2 p) {
   for (int i = 0; i < 4; i++) {
     float k = W[i].z;
     float ph = dot(W[i].xy, p) * k + uTime * W[i].w;
-    h += A[i] * sin(ph);
-    g += A[i] * k * cos(ph) * W[i].xy;
+    float a = A[i] * (1.0 + uSwell * 1.1);
+    h += a * sin(ph);
+    g += a * k * cos(ph) * W[i].xy;
   }
   return vec3(h, g);
 }
@@ -113,6 +115,9 @@ const FRAG_ALBEDO = /* glsl */ `
   float line = smoothstep(0.0, 0.05, roll) * (1.0 - smoothstep(0.05, 0.22, roll));
   float bands = line * smoothstep(0.3, 0.55, n + slow * 0.3) * (1.0 - smoothstep(0.2, 0.62, waterDepth)) * smoothstep(0.0, 0.04, waterDepth);
   foam = max(shore * 0.92, bands * 0.75);
+  // White horses on the crests in a storm.
+  float crest = waveField(vWaterP.xz).x;
+  foam = max(foam, uSwell * smoothstep(0.05, 0.16, crest + (slow - 0.5) * 0.08) * smoothstep(0.5, 0.78, wNoise(vWaterP.xz * vec2(3.0, 8.0) + uTime * 0.5)) * smoothstep(0.3, 1.0, waterDepth) * 0.55);
   // Ship wakes: a V behind each ship and churn along the hull.
   for (int i = 0; i < ${MAX_SHIPS}; i++) {
     if (i >= shipCount) break;
@@ -143,6 +148,7 @@ const FRAG_ALBEDO = /* glsl */ `
   foam = clamp(foam, 0.0, 1.0);
   float depthT = smoothstep(0.0, 1.3, waterDepth);
   vec3 col = mix(shallowColor, deepColor, depthT);
+  col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(0.78, 1.0, 1.08), uSwell * 0.72);
   diffuseColor.rgb = mix(col, vec3(0.82, 0.86, 0.88), foam);
   diffuseColor.a = mix(0.55, 0.94, smoothstep(0.0, 0.7, waterDepth));
   diffuseColor.a = max(diffuseColor.a, foam);
@@ -174,6 +180,7 @@ export function buildWater(bounds, depthTex, segs) {
   for (let i = 0; i < MAX_RIPPLES; i++) ripples.push(new THREE.Vector4(0, 0, -99, 0));
   const uniforms = {
     uTime: { value: 0 },
+    uSwell: { value: 0 },
     tDepth: { value: depthTex },
     depthBounds: { value: new THREE.Vector4(x0, z0, W, H) },
     shallowColor: { value: new THREE.Color(0x3fb8b0) },
@@ -196,7 +203,7 @@ export function buildWater(bounds, depthTex, segs) {
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.6, foam);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= sunGlint;');
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= sunGlint * (1.0 - uSwell * 0.85);');
   };
   mat.customProgramCacheKey = () => 'water';
   const mesh = new THREE.Mesh(geo, mat);

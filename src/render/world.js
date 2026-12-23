@@ -19,6 +19,7 @@ import { makeBossShip, BossMarks, strikeMarks } from './bosses.js';
 import { Jets, PowerMark } from './powers.js';
 import { weakSpots } from '../bosses.js';
 import { Effects } from './effects.js';
+import { WeatherView, DriftMark } from './weather.js';
 import { Environment } from './environment.js';
 import { makeHeightField, buildTerrain, WATER_Y, MARGIN } from './terrain.js';
 import { buildScenery, hash, windTime } from './scenery.js';
@@ -127,6 +128,7 @@ export class WorldView {
     this.root = new THREE.Group();
     this.scene.add(this.root);
     this.effects = new Effects(this.scene, q);
+    this.weather = new WeatherView(this.scene, q);
     this.raycaster = new THREE.Raycaster();
     this.ndc = new THREE.Vector2();
     this.dummy = new THREE.Object3D();
@@ -442,6 +444,14 @@ export class WorldView {
     return ahead > 0 ? 'up' : 'down';
   }
 
+  // The same, as an angle: radians clockwise from right, for turning an icon.
+  screenAngle(dx, dy) {
+    const { x, z } = this.controls.target;
+    const a = this.toScreen(x, z);
+    const b = this.toScreen(x + dx, z + dy);
+    return Math.atan2(b.y - a.y, b.x - a.x);
+  }
+
   // Keyboard pan: moves the view `right` and `forward` tiles relative to
   // where the camera faces, scaled by zoom so a key press feels the same at
   // any distance.
@@ -594,6 +604,8 @@ export class WorldView {
     this.buildGhosts();
     this.bossMarks = new BossMarks(this.root);
     this.powerMark = new PowerMark(this.root);
+    this.driftMark = new DriftMark(this.root);
+    this.weather.setGame(game, this.root, this.heightAt);
     this.jets = new Jets(this.root);
     this.strike = null; // the power now falling, to keep its mark up
   }
@@ -714,7 +726,8 @@ export class WorldView {
   // ---- per-frame sync ----------------------------------------------------
 
   update(dt, ui) {
-    if (this.cutPending) this.clearActors();
+    const jump = this.cutPending;
+    if (jump) this.clearActors();
     const g = this.game;
     this.time += dt;
     if (this.film) this.applyFilm();
@@ -729,6 +742,7 @@ export class WorldView {
       }
       this.settleShips(dt);
     }
+    this.syncWeather(dt, jump);
     if (this.wallVersion !== g.structVersion) this.syncWalls();
     if (this.claimVersion !== g.claimVersion) this.syncClaimTint();
     if (this.scorchVersion !== g.scorchVersion) this.syncScorch();
@@ -756,6 +770,15 @@ export class WorldView {
     }
     if (this.post) this.post.render(dt);
     else this.renderer.render(this.scene, this.camera);
+  }
+
+  syncWeather(dt, jump) {
+    const w = this.weather;
+    w.update(this.game, dt, this.camera, this.film ? this.film.target : this.controls.target, jump);
+    const light = this.env.setWeather(w.storm, w.night, w.flash);
+    if (light && this.post) this.post.setEra(light);
+    this.water.uniforms.uSwell.value = w.storm;
+    this.effects.night = w.night;
   }
 
   // Draws the scene at a lower or higher resolution as the frame rate allows.
@@ -929,9 +952,10 @@ export class WorldView {
       const [shiftX, shiftZ] = this.shipShift.get(s.id) || NO_SHIFT;
       const px = s.x + shiftX;
       const pz = s.y + shiftZ;
-      const bob = Math.sin(this.time * 2 + s.id) * 0.05;
+      const heave = 1 + this.weather.storm * 1.6; // ships roll in a storm
+      const bob = Math.sin(this.time * 2 + s.id) * 0.05 * heave;
       v.group.position.set(px, WATER_Y + 0.05 + bob - s.sinking * 0.45, pz);
-      v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 + s.sinking * 0.5, v.angle, Math.sin(this.time * 1.1 + s.id * 1.7) * 0.025 + s.sinking * 0.25);
+      v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 * heave * heave + s.sinking * 0.5, v.angle, Math.sin(this.time * 1.1 + s.id * 1.7) * 0.025 * heave * heave + s.sinking * 0.25);
       animateShip(v, this.time, s.id);
       if (s.halted > 0 || v.torn) {
         // Chain shot has brought the sails down; they are hauled up again.
@@ -947,6 +971,7 @@ export class WorldView {
         v.poseBoss(s, dt, this.time);
         this.bossSmoke(s, v, dt);
       }
+      this.weather.dressShip(g, s, v, dt);
       if (v.troops) v.troops.visible = !s.landed;
       if (v.radar) v.radar.rotation.y = this.time * 3;
       if (v.flame) {
@@ -994,6 +1019,7 @@ export class WorldView {
     for (const [id, v] of this.shipViews) {
       if (!live.has(id)) {
         this.root.remove(v.group);
+        this.weather.dropShip(v);
         this.shipViews.delete(id);
       }
     }
@@ -1148,6 +1174,7 @@ export class WorldView {
     this.emplGhost.visible = false;
     this.reticle.visible = false;
     this.lockRing.visible = false;
+    this.syncDrift(ui);
     if (!ui || !ui.hasCursor || g.warning) return;
 
     if (g.phase === PHASE.MEND && ui.pieceCells) {
@@ -1193,6 +1220,17 @@ export class WorldView {
     }
   }
 
+  // In a wind: where the shot now aimed will land, and those in the air.
+  syncDrift(ui) {
+    const g = this.game;
+    if (this.film || g.warning || !g.stormy || g.weapon.homing) {
+      this.driftMark.update(null, null, []);
+      return;
+    }
+    const aimed = ui && ui.hasCursor && !ui.powerAim ? g.aimLanding(ui.fx, ui.fy) : null;
+    this.driftMark.update(aimed && { x: ui.fx, y: ui.fy }, aimed, g.projectiles.filter((p) => p.owner === 'player' && !p.power && p.t >= 0));
+  }
+
   // ---- event effects -----------------------------------------------------
 
   handleEvents(events) {
@@ -1205,9 +1243,14 @@ export class WorldView {
           break;
         case 'impact':
           fx.impact(e, gy(e.x, e.y));
+          fx.seaGlow(e.x, e.y, e.owner === 'player' ? this.game.cfg.weather.night.burst : 2.5, e.owner === 'player' ? this.game.cfg.weather.night.burstSecs : 0.8);
           if (e.power) this.shake = Math.max(this.shake, { railway: 2, boulder: 0.8, creeper: 0.5, bomb: 0.5 }[e.kind] || 0.1);
           if (e.owner === 'player' && (e.kind === 'mortar' || e.kind === 'missile')) this.shake = Math.max(this.shake, 0.25);
           if (e.owner === 'enemy') this.shake = Math.max(this.shake, e.big ? 0.6 : 0.25);
+          break;
+        case 'lightning':
+          this.weather.strike(e.x, e.y);
+          fx.lightning(e);
           break;
         case 'wallBroken':
           fx.wallBroken(e.x, e.y, gy(e.x, e.y));
@@ -1242,6 +1285,7 @@ export class WorldView {
         case 'shipFire': {
           // Enemy guns: a small flash and puff at the ship.
           fx.glow(e.x, 0.3, e.y, 0.7, 0.12, 0xffd9a0, 5);
+          fx.seaGlow(e.x, e.y, 2, 0.8);
           fx.smoke(e.x, 0.35, e.y, { count: 3, size: 0.2, grow: 0.9, color: 0x8a867e, alpha: 0.6, life: 1.6, rise: 0.4 });
           break;
         }

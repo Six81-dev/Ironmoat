@@ -4,9 +4,9 @@
 // pixelRatio is the sharpest each tier draws; resolution.js lowers it when
 // frames run slow.
 export const TIERS = {
-  low: { name: 'Low', texSize: 256, textures: true, shadows: 2048, softShadows: false, post: false, bloom: false, msaa: 0, pixelRatio: 2, particles: 500, debris: 60, waterSegs: 96, scenery: 0.5, horizon: { step: 3, growth: 1.13, far: 420, trees: 0.4 } },
-  medium: { name: 'Medium', texSize: 256, textures: true, shadows: 2048, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 1.25, particles: 1400, debris: 160, waterSegs: 160, scenery: 1, horizon: { step: 2, growth: 1.09, far: 420, trees: 0.7 } },
-  high: { name: 'High', texSize: 256, textures: true, shadows: 4096, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 2, particles: 2400, debris: 260, waterSegs: 220, scenery: 1, horizon: { step: 2, growth: 1.07, far: 420, trees: 1 } },
+  low: { name: 'Low', texSize: 256, textures: true, shadows: 2048, softShadows: false, post: false, bloom: false, msaa: 0, pixelRatio: 2, particles: 500, rain: 700, debris: 60, waterSegs: 96, scenery: 0.5, horizon: { step: 3, growth: 1.13, far: 420, trees: 0.4 } },
+  medium: { name: 'Medium', texSize: 256, textures: true, shadows: 2048, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 1.25, particles: 1400, rain: 1600, debris: 160, waterSegs: 160, scenery: 1, horizon: { step: 2, growth: 1.09, far: 420, trees: 0.7 } },
+  high: { name: 'High', texSize: 256, textures: true, shadows: 4096, softShadows: true, post: true, bloom: true, msaa: 4, pixelRatio: 2, particles: 2400, rain: 2600, debris: 260, waterSegs: 220, scenery: 1, horizon: { step: 2, growth: 1.07, far: 420, trees: 1 } },
 };
 
 const KEY = 'ironmoat.quality';

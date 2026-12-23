@@ -89,7 +89,7 @@ void main() {
   vRise = 1.0;
   vec4 mv;
   if (flatOnGround > 0.5) {
-    mv = viewMatrix * vec4(iPos + vec3(q.x, 0.0, q.y), 1.0);
+    mv = viewMatrix * vec4(iPos + vec3(q.x, 0.0, -q.y), 1.0); // facing up
   } else {
     mv = viewMatrix * vec4(iPos, 1.0);
     mv.xy += q;

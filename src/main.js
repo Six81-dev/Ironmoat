@@ -19,6 +19,7 @@ import { AudioEngine } from './audio/engine.js';
 import { SoundDirector } from './audio/director.js';
 import { Cinema } from './cinema/cinema.js';
 import { CINE_MODES, loadCineMode, saveCineMode } from './cinema/settings.js';
+import { loadFlashes, saveFlashes } from './flashes.js';
 import { mountSoundControls } from './audio/controls.js';
 
 const params = new URLSearchParams(location.search);
@@ -47,6 +48,7 @@ for (const [id, tier] of Object.entries(TIERS)) {
 }
 const ui = new UI();
 ui.screenWay = (dx, dy) => view.screenWay(dx, dy);
+ui.screenAngle = (dx, dy) => view.screenAngle(dx, dy);
 const edgeArrows = new EdgeArrows(document.getElementById('edge-arrows'));
 const toScreen = (x, y) => view.toScreen(x, y);
 
@@ -138,31 +140,43 @@ document.getElementById('pause-screen').addEventListener('click', () => {
 // cards.
 const cinema = new Cinema({ view, ui, sound, mode: loadCineMode() });
 ui.onTally = (i) => audio.running && sound.sfx.tally(i);
-const cineButtons = [];
-for (const box of document.querySelectorAll('.cine-select')) {
-  // The pause card resumes on a click; its buttons must not.
-  box.parentElement.addEventListener('click', (e) => e.stopPropagation());
-  for (const [id, name] of Object.entries(CINE_MODES)) {
-    const b = document.createElement('button');
-    b.textContent = name;
-    b.dataset.mode = id;
-    b.addEventListener('click', () => {
-      cinema.mode = id;
-      saveCineMode(id);
-      sound.sfx.uiClick();
-      showCineMode();
-    });
-    box.appendChild(b);
-    cineButtons.push(b);
+// A setting shown on both cards as a row of buttons. `options` is
+// { id: name }; `get` and `set` read and change it.
+function mountChoice(selector, options, get, set) {
+  const buttons = [];
+  const show = () => {
+    for (const b of buttons) {
+      b.classList.toggle('sel', b.dataset.mode === get());
+      b.setAttribute('aria-pressed', String(b.dataset.mode === get()));
+    }
+  };
+  for (const box of document.querySelectorAll(selector)) {
+    // The pause card resumes on a click; its buttons must not.
+    box.parentElement.addEventListener('click', (e) => e.stopPropagation());
+    for (const [id, name] of Object.entries(options)) {
+      const b = document.createElement('button');
+      b.textContent = name;
+      b.dataset.mode = id;
+      b.addEventListener('click', () => {
+        set(id);
+        sound.sfx.uiClick();
+        show();
+      });
+      box.appendChild(b);
+      buttons.push(b);
+    }
   }
+  show();
 }
-const showCineMode = () => {
-  for (const b of cineButtons) {
-    b.classList.toggle('sel', b.dataset.mode === cinema.mode);
-    b.setAttribute('aria-pressed', String(b.dataset.mode === cinema.mode));
-  }
-};
-showCineMode();
+mountChoice('.cine-select', CINE_MODES, () => cinema.mode, (id) => {
+  cinema.mode = id;
+  saveCineMode(id);
+});
+view.weather.flashes = loadFlashes();
+mountChoice('.flash-select', { on: 'On', off: 'Off' }, () => (view.weather.flashes ? 'on' : 'off'), (id) => {
+  view.weather.flashes = id === 'on';
+  saveFlashes(view.weather.flashes);
+});
 // Any tap or key skips a film. Presses in its first moments are left over
 // from play (firing, the last weapon placed), so they don't count.
 const SKIP_AFTER = 0.6;

@@ -148,6 +148,25 @@ The two strips run along the front unless you press and drag to turn them. A
 power never harms your own side, and does at most a quarter of a boss's health
 (`power.bossShare`).
 
+### Storms and night sieges
+
+Some rounds bring their own weather (`src/weather.js`, numbers in `weather` in
+`src/config.js`). The first round of a stage is always clear. Eras I and II get
+one special round, later eras up to two. A forecast shows during the Mend and
+Arm before it, so you can plan.
+
+- **Storm.** Wind pushes shots sideways: an arrow shows which way and how hard,
+  and a ring by your aim marks where the shot will come down. Ships sail slower
+  and miss more, and lightning sometimes strikes one. Guided missiles steer
+  themselves, so in era VI they must lock from closer instead.
+- **Night siege.** Ships far out are only faint shapes. Muzzle flashes, fires
+  and your own bursts light up the sea around them. Ships near the shore, and
+  bosses, always show.
+
+Lightning is a single soft swell of light, never a flicker. **Lightning
+flashes** on the title and pause cards turns the glow off; it starts off on
+devices set to reduce motion.
+
 ## How a stage plays
 
 1. **Muster.** Click a keep to make it your home keep. A starter wall is raised around it.
@@ -213,7 +232,8 @@ Every sound is synthesized live with the Web Audio API; the game ships no audio
 files.
 
 - **Ambience.** Surf that rolls in wave by wave, gusting wind, gulls, and a low
-  murmur of defenders during a siege.
+  murmur of defenders during a siege. Storms add rain and thunder, nights
+  crickets.
 - **Weapons by era.** Catapults and trebuchets creak and thwack, cannons boom,
   mortars thump, field guns crack, and missiles roar off the rail. Impacts,
   splashes, explosions, splintering or ringing hulls and sinking ships follow
@@ -255,6 +275,7 @@ as mobile browsers require, and pauses while the tab is hidden.
 | `src/pieces.js` | Stone piece shapes and rotation |
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
 | `src/bosses.js`, `src/powers.js` | Rules for the bosses and the special powers |
+| `src/weather.js` | Rules for storms and night sieges, and which rounds get them |
 | `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
 | `src/render/texgen.js` | Procedural PBR texture painting (no DOM, testable) |
@@ -269,6 +290,7 @@ as mobile browsers require, and pauses while the tab is hidden.
 | `src/render/post.js` | Bloom, tone mapping, grade and vignette |
 | `src/render/weapons.js` | Era weapon and projectile models |
 | `src/render/powers.js` | Special power shots, jets and aim marks |
+| `src/render/weather.js` | Rain, lightning, torches, ship lanterns and the wind marker |
 | `src/render/fleet.js` | Era-styled enemy ships |
 | `src/render/world.js` | Three.js scene that mirrors the game state |
 | `src/render/effects.js` | Effects director: explosions, splashes, debris, trails |
