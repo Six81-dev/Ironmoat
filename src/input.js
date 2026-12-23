@@ -1,6 +1,7 @@
 import { PHASE } from './game.js';
 import { pieceAnchor } from './pieces.js';
 import { CONFIG } from './config.js';
+import { powerAim } from './powers.js';
 import { twoFinger, angleDelta, gestureLive } from './touch.js';
 
 // Held keys that pan the camera: [right, forward] in screen terms.
@@ -50,12 +51,17 @@ export class Input {
     this.pinchStart = null; // the same when the gesture (re)started
     this.live = null; // which of zoom and twist have kicked in (gestureLive)
     this.tapOk = false; // the current one-finger touch is still a clean tap
+    this.aiming = false; // choosing where the special power falls
+    this.press = null; // while aiming, where the press began: { id, x, y }
     this.panKeys = new Set(); // held camera keys (see PAN_KEYS)
 
     const c = view.canvas;
     c.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'touch') this.onTouchMove(e);
       else this.client = [e.clientX, e.clientY];
+    });
+    window.addEventListener('pointerup', (e) => {
+      if (e.pointerType !== 'touch' && e.button === 0) this.releasePower();
     });
     c.addEventListener('pointerleave', (e) => {
       if (e.pointerType !== 'touch') this.client = null;
@@ -99,6 +105,43 @@ export class Input {
       fwd += PAN_KEYS[k][1];
     }
     if (right || fwd) this.view.panBy(right * PAN_SPEED * dt, fwd * PAN_SPEED * dt);
+  }
+
+  // ---- the special power --------------------------------------------------
+
+  // The power button, or F: start choosing where it falls, or think better of
+  // it. While aiming, a tap or click lets it go; on a power that falls along
+  // a line, dragging before letting go turns the line.
+  togglePower() {
+    if (!this.enabled || !this.game) return;
+    this.aiming = !this.aiming && this.game.powerReady;
+    this.press = null;
+  }
+
+  beginPress(id, x, y) {
+    this.press = { id, x, y };
+    this.client = [x, y];
+  }
+
+  // Lets the power go where it is aimed.
+  releasePower() {
+    if (!this.press) return;
+    this.refresh();
+    const a = this.state.powerAim;
+    this.press = null;
+    if (!a || !this.enabled) return;
+    if (this.game.usePower(a.x, a.y, [a.dx, a.dy])) {
+      this.aiming = false;
+      if (navigator.vibrate) navigator.vibrate([20, 40, 60]);
+    }
+  }
+
+  // The aim under the cursor or finger, for refresh().
+  aimPower(p) {
+    const from = this.press && this.view.groundPoint(this.press.x, this.press.y, -0.15);
+    if (!from || this.game.era.power.radius) return powerAim(this.game, p.x, p.y);
+    const turned = Math.hypot(this.client[0] - this.press.x, this.client[1] - this.press.y) > this.touchCfg.tapSlopPx * 2;
+    return powerAim(this.game, from.x, from.y, turned ? [p.x - from.x, p.y - from.y] : null);
   }
 
   // ---- touch -------------------------------------------------------------
@@ -189,6 +232,10 @@ export class Input {
     if (this.touches.size === 1) {
       this.tapOk = true;
       this.multi = null;
+      if (this.aiming && g.powerReady) {
+        this.beginPress(e.pointerId, t.x, t.y);
+        return;
+      }
       this.grab = this.onStone(t.x, t.y) ? { id: e.pointerId, moved: false } : null;
       // Show the keep or weapon ghost under the finger. The Siege reticle
       // stays at the last shot until this turns out to be a tap.
@@ -198,7 +245,8 @@ export class Input {
       // action. It also lets go of a held stone (it stays where it is).
       this.tapOk = false;
       this.grab = null;
-      if (g.phase !== PHASE.SIEGE) this.client = null;
+      if (g.phase !== PHASE.SIEGE || this.press) this.client = null;
+      this.press = null;
       this.multi = this.touches.size === 2 ? { t0: e.timeStamp, ok: true } : null;
       this.startPinch();
     }
@@ -238,6 +286,10 @@ export class Input {
     if (!t) return;
     t.x = e.clientX;
     t.y = e.clientY;
+    if (this.press && this.press.id === e.pointerId) {
+      this.client = [t.x, t.y];
+      return;
+    }
     if (Math.hypot(t.x - t.x0, t.y - t.y0) > this.touchCfg.tapSlopPx) {
       this.tapOk = false;
       if (this.multi) this.multi.ok = false;
@@ -274,6 +326,12 @@ export class Input {
       o.py = o.y;
     }
     const g = this.game;
+    if (this.press && this.press.id === e.pointerId) {
+      if (cancelled) this.press = null;
+      else this.releasePower();
+      this.client = null;
+      return;
+    }
     if (this.multi) {
       if (this.touches.size === 0) {
         const quick = e.timeStamp - this.multi.t0 <= this.touchCfg.tapMs;
@@ -315,6 +373,8 @@ export class Input {
 
   setGame(game) {
     this.game = game;
+    this.aiming = false;
+    this.press = null;
     this.previewKey = '';
   }
 
@@ -322,6 +382,11 @@ export class Input {
     const g = this.game;
     const s = this.state;
     const pad = this.padActive();
+    if (this.aiming && !g.powerReady) {
+      this.aiming = false;
+      this.press = null;
+    }
+    s.powerAim = null;
     s.hasCursor = (pad || !!this.client) && this.enabled;
     if (!s.hasCursor) return;
     const planeY = g.phase === PHASE.SIEGE ? -0.15 : 0;
@@ -349,6 +414,9 @@ export class Input {
       s.emplAnchor = [Math.round(p.x - 1), Math.round(p.y - 1)];
       s.emplValid = g.canPlaceEmplacement(s.emplAnchor[0], s.emplAnchor[1]);
       this.view.canvas.style.cursor = 'default';
+    } else if (g.phase === PHASE.SIEGE && this.aiming) {
+      s.powerAim = this.aimPower(p);
+      this.view.canvas.style.cursor = 'crosshair';
     } else if (g.phase === PHASE.SIEGE) {
       s.reticleOk = !!g.nextShooter(p.x, p.y);
       const lock = g.lockTarget(p.x, p.y);
@@ -373,10 +441,18 @@ export class Input {
     if (!this.enabled) return;
     this.client = [e.clientX, e.clientY];
     if (e.button === 2) {
+      if (this.aiming) {
+        this.togglePower();
+        return;
+      }
       this.rotate();
       return;
     }
     if (e.button !== 0) return;
+    if (this.aiming && this.game.powerReady) {
+      this.beginPress('mouse', e.clientX, e.clientY);
+      return;
+    }
     this.act();
   }
 
@@ -416,6 +492,14 @@ export class Input {
     }
     if (k === 'c' || k === 'home') {
       this.view.fitCamera();
+      return;
+    }
+    if (k === 'f' && !e.repeat) {
+      this.togglePower();
+      return;
+    }
+    if (k === 'escape' && this.aiming) {
+      this.togglePower();
       return;
     }
     if (k === 'p' || k === 'escape') {

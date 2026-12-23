@@ -127,6 +127,16 @@ const TOAST_MAX = 3;
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
 const $ = (id) => document.getElementById(id);
 
+// Line drawings for the power button, on a 24 x 24 grid.
+const POWER_ICONS = {
+  volley: '<path d="M12 3c.6 3.6 5 5.4 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4 .2 1.5 1 2.3 1.8 2.5C10.5 8.5 11 5.5 12 3z"/><path d="M5 21h14"/>',
+  boulders: '<path d="M8 4l6-1 4 4-1 6-6 1-5-4z"/><path d="M8 4l3 4 7-1M11 8l0 6"/><path d="M3 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>',
+  chain: '<circle cx="5.5" cy="17.5" r="3.2"/><circle cx="18.5" cy="6.5" r="3.2"/><path d="M8.2 15.4l1.6-1.4M11 13l2-1.8M14.3 10l1.6-1.3"/>',
+  creeping: '<path d="M3 20h18"/><path d="M5 16l1-4 1 4M11 16l1.3-7 1.3 7M17 16l1.5-11L20 16"/>',
+  railway: '<path d="M3 18h18M5 18v-3h10v3"/><circle cx="7.5" cy="19.5" r="1.4"/><circle cx="12.5" cy="19.5" r="1.4"/><path d="M7 14L19 5l1.6 2L10 14.8"/>',
+  airstrike: '<path d="M12 2.5l1.5 6L21 14v2l-7.5-2.5-.5 5 2.5 2v1L12 20.5 8.5 21.5v-1l2.5-2-.5-5L3 16v-2l7.5-5.5z"/>',
+};
+
 export class UI {
   constructor() {
     this.el = {
@@ -172,6 +182,9 @@ export class UI {
       bossHits: $('boss-hits'),
       bossFill: $('boss-fill'),
       bossNote: $('boss-note'),
+      power: $('power-btn'),
+      powerIcon: $('power-icon'),
+      powerLabel: $('power-label'),
     };
     this.emblemKey = '';
     this.tipTimer = 0;
@@ -231,6 +244,8 @@ export class UI {
     this.el.eraLabel.textContent = eraTitle(game.era);
     this.el.stage.textContent = `${game.stage} / ${STAGE_COUNT}`;
     this.landingShown = false;
+    this.el.powerIcon.innerHTML = POWER_ICONS[game.era.power.kind];
+    this.el.power.setAttribute('aria-label', game.era.power.name);
     preload('sapper-landing.webp');
     preload(`flagship/${game.stage}.webp`, 'strip/flagship-sunk.webp', 'strip/fleet-broken.webp');
     for (const p of Object.keys(PHASE_ART)) preload(`strip/${p}.webp`);
@@ -358,7 +373,7 @@ export class UI {
     } else {
       const names = c.sunk.map((s) => (s === 'flagship' ? game.era.boss.name : SHIP_NAMES[s] || 'Ship'));
       title = names.length > 1 ? `${names.length} ships sunk with one shot` : names.length ? `${names[0]} sunk` : c.hit ? 'A solid hit' : 'Sappers stopped';
-      sub = `${round} · Shot of the round · ${c.tiles} tiles`;
+      sub = c.power ? `${round} · ${game.era.power.name}` : `${round} · Shot of the round · ${c.tiles} tiles`;
     }
     this.el.cineTitle.textContent = title;
     this.el.cineSub.textContent = sub;
@@ -526,6 +541,12 @@ export class UI {
         case 'bossTurret':
           this.toast('Turret knocked out!', 'good', TOAST_ICONS.flagship);
           break;
+        case 'powerReady':
+          this.toast(`${game.era.power.name} ready! ${this.touch ? 'Tap the gold button' : 'Press F'}`, 'good');
+          break;
+        case 'power':
+          this.toast(`${game.era.power.name}!`, 'good');
+          break;
         case 'scorched':
           this.tip('scorch');
           break;
@@ -620,6 +641,7 @@ export class UI {
     }
     this.el.extra.textContent = extra;
     this.updateBoss(game);
+    this.updatePower(game);
 
     const mend = game.phase === PHASE.MEND && game.piece;
     this.el.pieces.classList.toggle('hidden', !mend);
@@ -645,6 +667,24 @@ export class UI {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.el.banner.classList.add('fade');
     }
+  }
+
+  // The power button. `this.aiming` is set by main.js from the input.
+  updatePower(game) {
+    const b = this.el.power;
+    const show = game.cfg.power.on && game.phase === PHASE.SIEGE;
+    b.classList.toggle('hidden', !show);
+    if (!show) return;
+    const { charge, usedIn } = game.power;
+    const aiming = !!this.aiming;
+    const spec = game.era.power;
+    b.style.setProperty('--fill', charge.toFixed(3));
+    b.classList.toggle('ready', game.powerReady && !aiming);
+    b.classList.toggle('aiming', aiming);
+    if (aiming) this.el.hint.textContent = `${this.touch ? 'Tap' : 'Click'} where the ${spec.name.toLowerCase()} should fall${spec.radius ? '' : '. Drag to turn it'}.`;
+    const key = this.touch || !game.powerReady ? '' : ' (F)';
+    const label = aiming ? 'Cancel' : charge >= 1 && usedIn === game.round ? 'Ready next Siege' : charge >= 1 ? spec.name + key : `${spec.name} ${Math.floor(charge * 100)}%`;
+    if (this.el.powerLabel.textContent !== label) this.el.powerLabel.textContent = label;
   }
 
   // The boss's name, how much of it is left, and what it is up to.

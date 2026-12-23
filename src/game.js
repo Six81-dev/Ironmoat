@@ -6,6 +6,7 @@ import { computeClaim } from './enclosure.js';
 import { randomPiece, rotateCells } from './pieces.js';
 import { T, S, DIR4 } from './grid.js';
 import { stageConfig } from './eras.js';
+import { makePower, powerFull, chargePower, usePower, powerImpact, updatePlight } from './powers.js';
 import { makeBoss, readyBoss, updateBoss, hitBoss, hullDistance, canFloat, findBoss } from './bosses.js';
 
 export const PHASE = {
@@ -92,6 +93,7 @@ export class Game {
     this.startScore = score;
     this.flagshipSpawned = false;
     this.bossFate = null; // 'sunk' or 'escaped' once the boss is dealt with
+    this.power = makePower(); // see powers.js
     this.sunk = 0;
     this.sappersKilled = 0;
     this.wavesSpawned = 0;
@@ -406,6 +408,17 @@ export class Game {
     return true;
   }
 
+  // True while the special power can be let go.
+  get powerReady() {
+    return this.phase === PHASE.SIEGE && !this.warning && powerFull(this) && this.power.usedIn !== this.round;
+  }
+
+  usePower(fx, fy, dir = null) {
+    if (!this.powerReady) return false;
+    usePower(this, fx, fy, dir);
+    return true;
+  }
+
   updateEmplacements(dt) {
     for (const e of this.emplacements) {
       if (e.ready || e.inFlight > 0) continue;
@@ -636,8 +649,14 @@ export class Game {
   updateShips(dt) {
     for (const s of this.ships) {
       if (s.sinking > 0 || s.leaving) continue;
+      const adrift = updatePlight(this, s, dt);
+      if (s.sinking > 0) continue;
       if (s.boss) {
         updateBoss(this, s, dt);
+        continue;
+      }
+      if (adrift) {
+        this.runGuns(s, dt);
         continue;
       }
       if (s.type === 'barge' && !s.landed && s.target) {
@@ -677,15 +696,17 @@ export class Game {
         }
       }
 
-      const spec = this.cfg.ships[s.type];
-      if (spec.fireMin !== undefined) {
-        s.fireTimer -= dt;
-        if (s.fireTimer <= 0) {
-          this.shipFire(s, spec.range, !!spec.scorch);
-          s.fireTimer = this.rng.range(spec.fireMin, spec.fireMax);
-        }
-      }
+      this.runGuns(s, dt);
     }
+  }
+
+  runGuns(s, dt) {
+    const spec = this.cfg.ships[s.type];
+    if (spec.fireMin === undefined) return;
+    s.fireTimer -= dt;
+    if (s.fireTimer > 0) return;
+    this.shipFire(s, spec.range, !!spec.scorch);
+    s.fireTimer = this.rng.range(spec.fireMin, spec.fireMax);
   }
 
   shipFire(s, range, scorch = false) {
@@ -777,7 +798,8 @@ export class Game {
     if (!done.length) return;
     this.projectiles = this.projectiles.filter((p) => p.t < p.dur);
     for (const p of done) {
-      if (p.owner === 'player') this.playerImpact(p);
+      if (p.power) powerImpact(this, p);
+      else if (p.owner === 'player') this.playerImpact(p);
       else this.enemyImpact(p);
     }
   }
@@ -813,7 +835,8 @@ export class Game {
     }
   }
 
-  sinkShip(s) {
+  // `power`: sunk by the special power, which doesn't pay toward the next.
+  sinkShip(s, { power = false } = {}) {
     s.sinking = 0.0001;
     this.sunk++;
     const sc = this.cfg.score;
@@ -824,6 +847,7 @@ export class Game {
       // Shells still in the air land, but nothing new is aimed.
       s.boss = { ...s.boss, state: 'sunk', marks: null };
     }
+    if (!power) chargePower(this, s);
     this.emit('sink', { id: s.id, x: s.x, y: s.y, ship: s.type, armoured: s.armoured, points });
     const quotaMet = this.sunk >= this.cfg.fleet.quota;
     if (quotaMet && this.bossDone() && !this.stageWon) {
@@ -988,6 +1012,7 @@ export class Game {
       return;
     }
     this.projectiles = this.projectiles.filter((p) => p.owner === 'player');
+    for (const s of this.ships) s.burn = s.shove = s.halted = null;
     for (const sp of this.sappers) sp.digTarget = -1;
     if (!this.piece) this.piece = randomPiece(this.rng, this.cfg.pieces.weights);
     if (!this.nextPiece) this.nextPiece = randomPiece(this.rng, this.cfg.pieces.weights);

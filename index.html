@@ -62,8 +62,13 @@
         <div><span id="stones-label">Stone</span><canvas id="piece-current" width="120" height="120"></canvas></div>
         <div><span>Next</span><canvas id="piece-next" width="120" height="120"></canvas></div>
       </div>
-      <div class="controls-hint mouse-only">WASD or arrows to pan · wheel to zoom · middle-drag to orbit · C to recentre · P to pause</div>
+      <div class="controls-hint mouse-only">WASD or arrows to pan · wheel to zoom · middle-drag to orbit · C to recentre · F for your power · P to pause</div>
       <div class="controls-hint touch-only">Drag to pan · pinch to zoom · twist to turn</div>
+      <button id="power-btn" class="hidden" aria-label="Special power">
+        <span class="power-ring"></span>
+        <svg id="power-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
+        <span id="power-label"></span>
+      </button>
       <div class="touch-only touch-buttons">
         <button id="touch-pause" class="round small-round" aria-label="Pause">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/></svg>
@@ -110,7 +115,7 @@
         <ol class="how">
           <li><b>Muster:</b> pick a home keep. A starter wall goes up around it.</li>
           <li><b>Arm:</b> place weapons on your claimed (blue) land.</li>
-          <li><b>Siege:</b> aim and click (or tap) to fire. Shots arc, so lead the ships.</li>
+          <li><b>Siege:</b> aim and click (or tap) to fire. Shots arc, so lead the ships. Sinking ships charges a special power.</li>
           <li><b>Mend:</b> lay stone pieces to close breaches. Stones are limited (spares score a bonus), and stone that walls in nothing crumbles. Only fully walled keeps count.</li>
         </ol>
         <p class="small touch-only portrait-only">Tip: turn your phone sideways for a bigger view.</p>

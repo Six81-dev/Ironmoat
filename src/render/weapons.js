@@ -1,3 +1,4 @@
+import { makePowerShot } from './powers.js';
 import * as THREE from 'three';
 import { MATS, part, boxPart, mat, keepApart, mergeByMaterial } from './models.js';
 import { BlockBuilder } from './blocks.js';
@@ -600,6 +601,8 @@ const PMATS = {
 
 // Returns a mesh (or group) for a projectile of the given kind.
 export function makeProjectile(kind, owner) {
+  const special = makePowerShot(kind);
+  if (special) return special;
   if (owner === 'enemy' && kind !== 'missile') {
     if (kind === 'fire') return part(new THREE.IcosahedronGeometry(0.15, 2), PMATS.fire);
     return part(new THREE.DodecahedronGeometry(0.11), MATS.enemyAmmo);

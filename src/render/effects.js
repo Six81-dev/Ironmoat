@@ -313,6 +313,22 @@ export class Effects {
       return;
     }
     switch (kind) {
+      case 'firepot':
+        this.fire(x, y, z, { size: 0.36, life: 0.5, rise: 0.2, spread: 0.08, intensity: 4 });
+        if (Math.random() < 0.6) this.smoke(x, y, z, { size: 0.2, grow: 0.7, life: 1.1, color: 0x3a3632, alpha: 0.5, rise: 0.3, spread: 0.08, jitter: 0.05 });
+        break;
+      case 'boulder':
+        if (Math.random() < 0.5) this.smoke(x, y, z, { size: 0.35, grow: 1, life: 1, color: 0xc8bca4, alpha: 0.4, rise: 0, spread: 0.1, jitter: 0.2 });
+        break;
+      case 'creeper':
+        this.smoke(x, y, z, { size: 0.16, grow: 0.7, life: 1.4, color: 0xa8a49c, alpha: 0.5, rise: 0.1, spread: 0.06, jitter: 0.03 });
+        break;
+      case 'railway':
+        this.smoke(x, y, z, { size: 0.5, grow: 1.6, life: 2.4, color: 0xd0ccc4, alpha: 0.6, rise: 0.1, spread: 0.1, jitter: 0.1 });
+        break;
+      case 'chain':
+      case 'bomb':
+        break;
       case 'missile':
         this.fire(x, y, z, { size: 0.22, life: 0.18, rise: 0, spread: 0.1, intensity: 6, jitter: 0.02 });
         this.smoke(x, y, z, { size: 0.18, grow: 0.9, life: 2.2, color: 0xe4e2de, alpha: 0.7, rise: 0.15, spread: 0.12, jitter: 0.04 });
@@ -364,7 +380,56 @@ export class Effects {
     this.ring(x, WATER_Y + 0.1, z, 2.4, 0.4, 0xffe08a, 0.8);
   }
 
+  // A power's shot lands.
+  powerImpact(e, ground) {
+    const y = e.water ? WATER_Y : ground;
+    const { water } = e;
+    const near = this.close ? 0.6 : 1; // these blasts would fill a film's frame
+    switch (e.kind) {
+      case 'firepot':
+        // Oil that goes on burning where it falls, sea or no sea.
+        this.fire(e.x, y + 0.1, e.y, { count: 9, size: 0.5, life: 0.9, spread: 1.1, intensity: 4, jitter: 0.5 });
+        this.fire(e.x, y + 0.05, e.y, { count: 7, size: 0.35, life: 1.9, rise: 0.4, spread: 0.25, intensity: 3.5, jitter: 0.9 });
+        this.sparks(e.x, y + 0.2, e.y, { count: 8, speed: 3 });
+        this.smoke(e.x, y + 0.4, e.y, { count: 2, size: 0.4, grow: 1.8, color: 0x2e2a26, alpha: 0.6, life: 2.4 });
+        this.glow(e.x, y + 0.3, e.y, 1.6, 0.25, 0xffa040, 4);
+        break;
+      case 'boulder':
+        if (water) {
+          this.splash(e.x, e.y, 2.8);
+          this.ring(e.x, y + 0.05, e.y, 5, 1.1, 0xffffff, 0.75);
+          this.ring(e.x, y + 0.05, e.y, 3, 0.8, 0xffffff, 0.6);
+          for (let k = 0; k < 10; k++) {
+            const a = (k / 10) * Math.PI * 2;
+            this.water?.ripple(e.x + Math.cos(a) * 1.6, e.y + Math.sin(a) * 1.6, 1.2);
+          }
+        } else {
+          this.dust(e.x, y, e.y, { count: 16, size: 0.9, speed: 3 });
+          this.debris.spawn('rock', e.x, y + 0.3, e.y, { count: 16, speed: 4, up: 6, size: 0.2 });
+        }
+        break;
+      case 'chain':
+        if (water) this.splash(e.x, e.y, 0.7);
+        else this.dust(e.x, y, e.y, { count: 5 });
+        break;
+      case 'railway':
+        this.explosion(e.x, y + 0.4, e.y, 2.6 * near, { water });
+        this.flashes.flash(e.x, 3, e.y, this.close ? 60 : 160, 0.7);
+        this.glow(e.x, y + 3, e.y, 4.5 * (this.close ? 0.5 : 1), 0.3, 0xffe0b0, this.close ? 1.5 : 3);
+        for (const [r, secs] of [[5, 0.5], [9, 0.9], [14, 1.4]]) this.ring(e.x, y + 0.08, e.y, r, secs, 0xffffff, 0.6);
+        // The column it throws up.
+        for (let k = 0; k < 16; k++) this.smoke(e.x, y + 0.3 + k * 0.32, e.y, { size: 1, grow: 2.4, life: 3.6, color: k % 3 ? 0x4a4642 : 0xd8dcdc, alpha: 0.8, rise: 1.2 + k * 0.16, spread: 0.5, jitter: 0.5 });
+        break;
+      default:
+        this.explosion(e.x, y, e.y, 1.45 * near, { water });
+    }
+  }
+
   impact(e, ground) {
+    if (e.power) {
+      this.powerImpact(e, ground);
+      return;
+    }
     if (e.big && e.owner === 'enemy') {
       this.explosion(e.x, e.water ? WATER_Y : ground, e.y, 1.3, { water: e.water });
       return;

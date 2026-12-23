@@ -100,7 +100,8 @@ export class SoundDirector {
           s.dryFire(p.pan);
           break;
         case 'impact':
-          if (ev.owner === 'player') s.impact(ev.kind, ev.water, p.pan, p.vol);
+          if (ev.power) s.powerImpact(ev.kind, ev.water, p.pan, p.vol);
+          else if (ev.owner === 'player') s.impact(ev.kind, ev.water, p.pan, p.vol);
           else if (ev.big && game.stage >= 3) s.explosion(0.8, p.pan, p.vol);
           else s.enemyImpact(era, ev.water, false, p.pan, p.vol * 0.85);
           break;
@@ -136,6 +137,12 @@ export class SoundDirector {
           break;
         case 'wave':
           s.wave(era);
+          break;
+        case 'powerReady':
+          s.powerReady();
+          break;
+        case 'power':
+          s.power(ev.kind, p.pan, game.era.power);
           break;
         case 'bossAim':
           s.bossAim(ev.kind, p.pan);
