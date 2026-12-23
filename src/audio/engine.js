@@ -26,6 +26,8 @@ export class AudioEngine {
     this.listeners = new Set();
     this.hidden = false;
     this.onUnlock = null;
+    this.musicRest = 1; // level the music returns to after a duck
+    this.ambLift = 1;
   }
 
   get running() {
@@ -190,7 +192,19 @@ export class AudioEngine {
     ramp(this.master.gain, s.muted ? 0 : sliderGain(s.master));
     ramp(this.sfx.gain, sliderGain(s.sfx));
     ramp(this.music.gain, sliderGain(s.music) * 1.1);
-    ramp(this.amb.gain, sliderGain(s.ambience));
+    ramp(this.amb.gain, sliderGain(s.ambience) * this.ambLift);
+  }
+
+  // Films between phases: the music sits back and the wind and waves come
+  // forward.
+  setFilm(on) {
+    this.musicRest = on ? 0.45 : 1;
+    this.ambLift = on ? 1.8 : 1;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.duck.gain.cancelScheduledValues(t);
+    this.duck.gain.setTargetAtTime(this.musicRest, t, 0.25);
+    this.apply();
   }
 
   // Briefly lower the music under a big hit.
@@ -199,8 +213,8 @@ export class AudioEngine {
     const g = this.duck.gain;
     const t = this.ctx.currentTime;
     g.cancelScheduledValues(t);
-    g.setTargetAtTime(1 - amount, t, 0.02);
-    g.setTargetAtTime(1, t + hold, 0.4);
+    g.setTargetAtTime((1 - amount) * this.musicRest, t, 0.02);
+    g.setTargetAtTime(this.musicRest, t + hold, 0.4);
   }
 
   // ---- voices ------------------------------------------------------------

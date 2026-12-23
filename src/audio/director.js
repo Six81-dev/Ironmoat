@@ -39,6 +39,17 @@ export class SoundDirector {
     this.music.setMood('title');
   }
 
+  // Films between phases (src/cinema).
+  beginFilm() {
+    this.e.setFilm(true);
+    if (this.e.running) this.sfx.filmOpen();
+  }
+
+  endFilm() {
+    this.e.setFilm(false);
+    if (this.e.running) this.sfx.filmClose();
+  }
+
   at(x, y) {
     return this.panAt(x, y);
   }

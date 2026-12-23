@@ -349,3 +349,36 @@ body.touch #title-screen:not(.hidden) ~ .sound-btn, body.touch #over-screen:not(
 .era-select button img { display: block; width: 40px; height: 40px; margin: 0 auto 1px; }
 .era-select button:disabled img { filter: grayscale(1) brightness(0.7); }
 @media (max-height: 500px) { .era-select button img { width: 30px; height: 30px; } .phase-emblem { display: none; } }
+
+/* ---- films between phases ----------------------------------------------- */
+/* Bars slide in and everything else fades out while a film plays. The cover
+   takes every tap, so a skip never lands on the map. */
+#cine { position: fixed; inset: 0; z-index: 25; touch-action: none; cursor: pointer; }
+#cine.out { pointer-events: none; }
+.cine-bar { position: absolute; left: 0; right: 0; height: calc(11vh + var(--cine-pad, 0px)); background: #000; transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.cine-bar.top { top: 0; transform: translateY(-101%); --cine-pad: var(--safe-t); }
+.cine-bar.bottom {
+  bottom: 0; transform: translateY(101%); --cine-pad: var(--safe-b);
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  box-sizing: border-box; padding: 0 calc(20px + var(--safe-r)) var(--safe-b) calc(20px + var(--safe-l));
+}
+#cine.on .cine-bar { transform: none; }
+#cine-title { font-family: var(--display); font-weight: 700; font-size: clamp(16px, 3.2vmin, 28px); letter-spacing: 0.06em; color: var(--gold-hi); }
+#cine-sub { font-size: clamp(10px, 1.6vmin, 13px); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
+.cine-skip { font-size: 12px; color: var(--ink-dim); text-align: right; flex: none; }
+#cine-tally {
+  position: absolute; right: calc(20px + var(--safe-r)); bottom: calc(13vh + var(--safe-b)); min-width: min(250px, 60vw);
+  font-size: clamp(13px, 2.1vmin, 17px); color: var(--ink); text-shadow: 0 1px 4px #000, 0 0 14px rgba(0, 0, 0, 0.8);
+  transition: opacity 0.3s; padding: 8px 14px 8px 40px; background: linear-gradient(90deg, transparent, rgba(8, 11, 18, 0.62) 45%);
+}
+#cine-tally div { display: flex; justify-content: space-between; gap: 24px; padding: 3px 0; opacity: 0; transform: translateX(14px); transition: opacity 0.25s, transform 0.25s; }
+#cine-tally div.shown, #cine-tally div.total { opacity: 1; transform: none; }
+#cine-tally b { font-variant-numeric: tabular-nums; }
+#cine-tally .total { margin-top: 4px; padding-top: 7px; border-top: 1px solid var(--gold); font-family: var(--display); font-weight: 700; font-size: 1.25em; color: var(--gold-hi); }
+#cine.out #cine-tally { opacity: 0; }
+.cine-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+#cine.on .cine-fade { animation: cinefade 0.5s ease-out; }
+@keyframes cinefade { from { opacity: 1; } to { opacity: 0; } }
+#hud, #toasts, .sound-btn { transition: opacity 0.3s; }
+body.film #hud, body.film #banner, body.film #toasts, body.film #tip, body.film .sound-btn { opacity: 0; pointer-events: none; }
+body.film .touch-buttons button { pointer-events: none; }

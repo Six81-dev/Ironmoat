@@ -35,6 +35,10 @@ function makeSkyDome(radius, disc = 1) {
         c += sunColor * (pow(s, 8.0) * 0.35 + pow(s, 64.0) * 1.2) * sunGlow;
         c += sunColor * smoothstep(0.9993, 0.9997, s) * 30.0 * sunGlow * disc;
         gl_FragColor = vec4(c, 1.0);
+        // Does nothing when post-processing or the bake draws the sky; when it
+        // goes straight to the screen (Low), it keeps sky and fog in step.
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });

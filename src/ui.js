@@ -145,6 +145,10 @@ export class UI {
       tip: $('tip'),
       tipImg: $('tip-img'),
       tipText: $('tip-text'),
+      cine: $('cine'),
+      cineTitle: $('cine-title'),
+      cineSub: $('cine-sub'),
+      cineTally: $('cine-tally'),
     };
     this.emblemKey = '';
     this.tipTimer = 0;
@@ -249,6 +253,89 @@ export class UI {
     }, 600);
   }
 
+  // ---- films between phases (src/cinema) ----------------------------------
+
+  // Black bars, a caption and, after Mend, the round's score. Notices wait
+  // until the film is over.
+  beginFilm(kind, game) {
+    this.film = { kind, lines: [], total: 0 };
+    this.heldToasts = [];
+    this.hideTip(true); // tips still waiting belong to the phase just gone
+    const n = game.shipsAfloat();
+    const [title, sub] =
+      kind === 'fleet'
+        ? [`${n} ${n === 1 ? 'ship' : 'ships'} on the horizon`, `Round ${game.round} · Era ${game.era.numeral}`]
+        : [`${game.heldKeeps().length} of ${game.keeps.length} keeps held`, `Round ${game.round - 1} complete`];
+    this.el.cineTitle.textContent = title;
+    this.el.cineSub.textContent = sub;
+    const m = kind === 'banners' ? game.lastMend : null;
+    if (m) {
+      const lines = [['Keeps held', m.keepPts], ['Land', m.tilePts], ['Bonus plots', m.bonus], ['Spare stones', m.sparePts]].filter(([, v]) => v > 0);
+      this.film.lines = lines.map(([label, value]) => ({ label, value }));
+      this.film.total = m.gained;
+    }
+    this.el.cineTally.innerHTML = '';
+    for (const line of this.film.lines) {
+      const row = document.createElement('div');
+      const label = document.createElement('span');
+      label.textContent = line.label;
+      line.out = document.createElement('b');
+      row.append(label, line.out);
+      this.el.cineTally.append(row);
+      line.row = row;
+    }
+    if (m) {
+      const row = document.createElement('div');
+      row.className = 'total';
+      row.innerHTML = '<span>This round</span><b></b>';
+      this.film.sum = row.lastChild;
+      this.el.cineTally.append(row);
+    }
+    this.el.cineTally.classList.toggle('hidden', !m);
+    clearTimeout(this.cineHide);
+    this.el.cine.classList.remove('hidden', 'out');
+    void this.el.cine.offsetWidth;
+    this.el.cine.classList.add('on');
+    document.body.classList.add('film');
+    this.filmProgress(0);
+  }
+
+  // Counts the score up, a line at a time. Returns true each time a new line
+  // starts, for its sound.
+  filmProgress(k) {
+    const f = this.film;
+    if (!f || !f.sum) return;
+    const n = f.lines.length;
+    const at = Math.min(1, Math.max(0, (k - 0.08) / 0.6)) * n;
+    let sum = 0;
+    f.lines.forEach((line, i) => {
+      const part = Math.min(1, Math.max(0, at - i));
+      const v = Math.round(line.value * part);
+      sum += v;
+      line.row.classList.toggle('shown', part > 0);
+      line.out.textContent = `+${fmt(v)}`;
+      if (part > 0 && !line.rung) {
+        line.rung = true;
+        this.onTally?.(i);
+      }
+    });
+    f.sum.textContent = `+${fmt(sum)}`;
+  }
+
+  endFilm() {
+    const kind = this.film?.kind;
+    this.film = null;
+    document.body.classList.remove('film');
+    this.el.cine.classList.remove('on');
+    this.el.cine.classList.add('out');
+    this.cineHide = setTimeout(() => this.el.cine.classList.add('hidden'), 500);
+    for (const { score, args } of this.heldToasts) {
+      // The film already counted the score up.
+      if (!(score && kind === 'banners')) this.toast(...args);
+    }
+    this.heldToasts = [];
+  }
+
   setPaused(p) {
     this.el.pause.classList.toggle('hidden', !p);
   }
@@ -279,6 +366,10 @@ export class UI {
   // just updates that one and keeps it up; at most TOAST_MAX show at once,
   // the oldest leaving first.
   toast(text, kind = '', icon = '', key = text) {
+    if (this.film) {
+      this.heldToasts.push({ args: [text, kind, icon, key], score: icon === TOAST_ICONS.mendResult });
+      return;
+    }
     this.toastsLive ||= new Map(); // key -> { d, label, timers }
     let t = this.toastsLive.get(key);
     if (!t) {
@@ -418,7 +509,7 @@ export class UI {
       this.el.emblem.classList.toggle('hidden', !ek);
       if (ek) this.el.emblem.src = artUrl(`emblem/${ek}.webp`);
     }
-    if (this.tipTimer > 0) {
+    if (this.tipTimer > 0 && !this.film) {
       this.tipTimer -= dt;
       if (this.tipTimer <= 0) this.hideTip();
     }
@@ -465,7 +556,7 @@ export class UI {
       }
     }
 
-    if (this.bannerTimer > 0) {
+    if (this.bannerTimer > 0 && !this.film) {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.el.banner.classList.add('fade');
     }

@@ -13,6 +13,8 @@ import { isTouchDevice } from './touch.js';
 import { Vector3 } from 'three';
 import { AudioEngine } from './audio/engine.js';
 import { SoundDirector } from './audio/director.js';
+import { Cinema } from './cinema/cinema.js';
+import { CINE_MODES, loadCineMode, saveCineMode } from './cinema/settings.js';
 import { mountSoundControls } from './audio/controls.js';
 
 const params = new URLSearchParams(location.search);
@@ -122,6 +124,57 @@ document.getElementById('pause-screen').addEventListener('click', () => {
   if (paused) togglePause();
 });
 
+// Films in the gaps between phases, with their setting on the title and pause
+// cards.
+const cinema = new Cinema({ view, ui, sound, mode: loadCineMode() });
+ui.onTally = (i) => audio.running && sound.sfx.tally(i);
+const cineButtons = [];
+for (const box of document.querySelectorAll('.cine-select')) {
+  // The pause card resumes on a click; its buttons must not.
+  box.parentElement.addEventListener('click', (e) => e.stopPropagation());
+  for (const [id, name] of Object.entries(CINE_MODES)) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.dataset.mode = id;
+    b.addEventListener('click', () => {
+      cinema.mode = id;
+      saveCineMode(id);
+      sound.sfx.uiClick();
+      showCineMode();
+    });
+    box.appendChild(b);
+    cineButtons.push(b);
+  }
+}
+const showCineMode = () => {
+  for (const b of cineButtons) {
+    b.classList.toggle('sel', b.dataset.mode === cinema.mode);
+    b.setAttribute('aria-pressed', String(b.dataset.mode === cinema.mode));
+  }
+};
+showCineMode();
+// Any tap or key skips a film. Presses in its first moments are left over
+// from play (firing, the last weapon placed), so they don't count.
+const SKIP_AFTER = 0.6;
+const skipFilm = () => {
+  if (cinema.time >= SKIP_AFTER) cinema.skip();
+};
+document.getElementById('cine').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  skipFilm();
+});
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!cinema.playing || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() === 'm') return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) skipFilm();
+  },
+  true,
+);
+
 let game;
 let overShown = false;
 // The run in progress: which stage, the score it began with, and retries left.
@@ -144,11 +197,12 @@ function startStage({ stage, score, retry = false, seed }) {
   game = new Game({ seed, stage, score, retry, touch });
   overShown = false;
   paused = false;
+  cinema.setGame(game);
   view.setGame(game);
   input.setGame(game);
   ui.setStage(game);
   sound.setGame(game);
-  if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound };
+  if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound, cinema };
   input.enabled = true;
   const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · choose your home keep`;
   ui.eraIntro(stage, 3.2);
@@ -236,7 +290,8 @@ function frame(now) {
   view.adaptResolution((now - last) / 1000);
   const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
   last = now;
-  if (input.enabled && !paused) {
+  // The game holds still while a film plays.
+  if (input.enabled && !paused && !cinema.playing) {
     let left = dt;
     while (left > 1e-6 && game.phase !== PHASE.OVER) {
       const step = Math.min(STEP, left);
@@ -245,7 +300,7 @@ function frame(now) {
     }
   }
   input.tick(dt);
-  const events = game.drainEvents();
+  const events = [...cinema.update(Math.min(dt, 0.1)), ...cinema.intercept(game.drainEvents())];
   view.handleEvents(events);
   ui.handleEvents(events, game);
   sound.handleEvents(events, game);

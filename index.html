@@ -84,6 +84,18 @@
     <div id="toasts"></div>
     <div id="tip" class="hidden" role="status"><img id="tip-img" alt="" /><p id="tip-text"></p></div>
 
+    <!-- Films between phases: bars, caption, the round's score, and a cover
+         that takes the tap that skips. -->
+    <div id="cine" class="hidden">
+      <div class="cine-bar top"></div>
+      <div class="cine-bar bottom">
+        <div class="cine-caption"><div id="cine-sub"></div><div id="cine-title"></div></div>
+        <div class="cine-skip"><span class="mouse-only">Click or press any key to skip</span><span class="touch-only">Tap to skip</span></div>
+      </div>
+      <div id="cine-tally"></div>
+      <div class="cine-fade"></div>
+    </div>
+
     <div id="title-screen" class="overlay">
       <div class="card">
         <h1>Ironmoat</h1>
@@ -104,6 +116,7 @@
         <h3>High scores</h3>
         <ol id="title-scores" class="scores"></ol>
         <div class="quality-row small">Graphics <span id="quality-select"></span></div>
+        <div class="quality-row small">Cinematics <span class="cine-select"></span></div>
         <h3>Sound</h3>
         <div id="sound-title" class="sound-panel small"></div>
       </div>
@@ -128,7 +141,7 @@
       </div>
     </div>
 
-    <div id="pause-screen" class="overlay hidden"><div class="card narrow"><h1>Paused</h1><p class="tag"><span class="mouse-only">Press P to resume</span><span class="touch-only">Tap to resume</span></p><div id="sound-pause" class="sound-panel small"></div></div></div>
+    <div id="pause-screen" class="overlay hidden"><div class="card narrow"><h1>Paused</h1><p class="tag"><span class="mouse-only">Press P to resume</span><span class="touch-only">Tap to resume</span></p><div id="sound-pause" class="sound-panel small"></div><div class="quality-row small">Cinematics <span class="cine-select"></span></div></div></div>
 
     <button id="sound-btn" class="sound-btn" aria-label="Mute sound"></button>
 
