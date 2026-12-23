@@ -117,7 +117,8 @@ At the end of Mend the game checks which land is enclosed (4-way flood fill
 from the map edge and the sea, so a diagonal gap is a breach). Weapons outside
 your walls are lost and sappers walled in are destroyed.
 
-- **Win:** sink the stage's quota. The stage ends after the following Mend.
+- **Win:** sink the stage's quota. If a keep is enclosed when that Siege
+  ends, the stage is won on the spot; otherwise the following Mend decides it.
 - **Lose:** no keep enclosed at the end of a Mend.
 
 Sappers walk toward the nearest keep. During Siege they dig through walls and

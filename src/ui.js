@@ -356,7 +356,7 @@ export class UI {
           this.tip('scorch');
           break;
         case 'quota':
-          this.banner('Fleet broken!', 'Make your last repairs', 2.2, { strip: 'fleet-broken' });
+          this.banner('Fleet broken!', game.keepEnclosed() ? 'Hold your walls until the Siege ends' : 'Close a wall around a keep to win', 2.2, { strip: 'fleet-broken' });
           break;
         case 'sapperKilled':
           this.toast(e.how === 'walled' ? `Sapper walled in  +${e.points}` : `Sapper down  +${e.points}`, 'good', TOAST_ICONS.sapperKilled);
