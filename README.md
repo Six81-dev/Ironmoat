@@ -71,7 +71,12 @@ post-processing and soft shadows and caps particles.
 
 ## The campaign
 
-Six stages, one per era, each on a fresh map. Sink the stage's quota of ships
+Six stages, one per era, each on a fresh map.
+From stage 2 to stage 5 you pick the map from cards that show it. The coast's
+shape sets the difficulty and multiplies the points earned there: open shore
+(Calm, x1), inlet (Hard, x1.25) or, from stage 3, peninsula (Brutal, x1.5),
+where ships also come round the flanks. See `coasts` in `src/config.js`.
+Sink the stage's quota of ships
 (10, then 4 more per stage) to clear it, unlock the next era and carry your
 score forward. Unlocked eras are remembered in the browser, and the title screen
 lets you start a new campaign from any unlocked era. A lost stage can be retried
