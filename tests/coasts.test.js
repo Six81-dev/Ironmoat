@@ -5,6 +5,7 @@ import { T } from '../src/grid.js';
 import { Game, PHASE } from '../src/game.js';
 import { STAGE_COUNT, stageConfig } from '../src/eras.js';
 import { coastOffers, waveSides } from '../src/coasts.js';
+import { makeHeightField } from '../src/render/terrain.js';
 import { edgeMarks } from '../src/edgearrows.js';
 
 const start = (opts) => {
@@ -14,11 +15,11 @@ const start = (opts) => {
 };
 
 describe('coast offers', () => {
-  it('starts and ends on the open shore, with a pick in between', () => {
+  it('starts on the open shore, ends on an island, and gives a pick from stage 2', () => {
     expect(coastOffers(1)).toEqual(['shore']);
     expect(coastOffers(2)).toEqual(['shore', 'inlet']);
     for (const s of [3, 4, 5]) expect(coastOffers(s)).toEqual(['shore', 'inlet', 'peninsula']);
-    expect(coastOffers(STAGE_COUNT)).toEqual(['shore']);
+    expect(coastOffers(STAGE_COUNT)).toEqual(['broadIsland', 'narrowIsland']);
   });
 });
 
@@ -54,6 +55,45 @@ describe('coast shapes', () => {
     each('peninsula', [3, 4, 5], (m, cfg, name) => {
       for (let y = 0; y < m.h * 0.7; y++) for (const x of [0, m.w - 1]) expect(m.terrain[y * m.w + x], name).toBe(T.WATER);
     });
+  });
+});
+
+describe('islands', () => {
+  const islands = ['broadIsland', 'narrowIsland'];
+
+  it('has sea along every edge and building room at every keep', () => {
+    for (const coast of islands) for (let seed = 1; seed <= 60; seed++) {
+      const cfg = stageConfig(CONFIG, 6, { coast });
+      const m = generateMap(seed * 101, cfg);
+      const at = (x, y) => m.terrain[y * m.w + x];
+      const name = `${coast} seed ${seed}`;
+      for (let x = 0; x < m.w; x++) for (const y of [0, 1, m.h - 2, m.h - 1]) expect(at(x, y), name).toBe(T.WATER);
+      for (let y = 0; y < m.h; y++) for (const x of [0, m.w - 1]) expect(at(x, y), name).toBe(T.WATER);
+      expect(m.keeps.length, name).toBeGreaterThanOrEqual(cfg.coast.keepMin);
+      const c = cfg.map.shoreClearance;
+      for (const k of m.keeps) for (let y = k.ring.y0 - c; y <= k.ring.y1 + c; y++) for (let x = k.ring.x0 - c; x <= k.ring.x1 + c; x++) expect(at(x, y), name).toBe(T.LAND);
+    }
+  });
+
+  it('is attacked from the bottom from the second wave on, and ships leave that way', () => {
+    for (const coast of islands) {
+      const g = start({ seed: 5, stage: 6, coast });
+      g.spawnWave();
+      expect(g.ships.every((s) => s.side === 'top')).toBe(true);
+      g.spawnWave();
+      expect(g.newSides).toEqual(['bottom']);
+      const s = g.ships.find((o) => o.side === 'bottom');
+      expect(s.y).toBeGreaterThan(g.h / 2);
+      g.withdraw(s);
+      for (let t = 0; t < 12 && !s.gone; t += 0.05) g.sailHome(s, 0.05);
+      expect(s.y).toBeGreaterThan(g.h);
+    }
+  });
+
+  it('stands in open sea, with no land beyond the map', () => {
+    const m = generateMap(9, stageConfig(CONFIG, 6, { coast: 'broadIsland' }));
+    const f = makeHeightField(m, m.w, m.h, 9);
+    for (const [x, z] of [[-20, 15], [60, 15], [20, 50], [20, -20], [-90, 90], [120, 140]]) expect(f.heightAt(x, z)).toBeLessThan(-0.5);
   });
 });
 

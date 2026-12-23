@@ -479,6 +479,7 @@ export class Game {
   spawnSpot(side) {
     if (side === 'top') return [this.rng.range(1.5, this.w - 1.5), this.rng.range(0.6, 4.5)];
     const off = this.rng.range(0.6, 4.5);
+    if (side === 'bottom') return [this.rng.range(1.5, this.w - 1.5), this.h - off];
     return [side === 'left' ? off : this.w - off, this.rng.range(5, this.h * 0.7)];
   }
 
@@ -860,7 +861,7 @@ export class Game {
     const { home } = SIDES[s.side];
     const [ox, oy] = HEADINGS[home];
     // How far the ship is from that edge, at most (negative once past it).
-    const toEdge = (x, y) => (oy ? y : ox < 0 ? x : this.w - x);
+    const toEdge = (x, y) => (oy < 0 ? y : oy > 0 ? this.h - y : ox < 0 ? x : this.w - x);
     for (const turn of [0, -1, 1, -2, 2]) {
       const [hx, hy] = HEADINGS[(home + turn + 8) % 8];
       const nx = s.x + hx * step;

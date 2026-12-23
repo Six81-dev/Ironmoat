@@ -5,7 +5,7 @@ import { T, DIR4 } from './grid.js';
 
 // Generates a coastline map from a seed. The sea is along the top (row 0), and
 // `cfg.map.kind` picks the shape of the coast: an open shore, an inlet cut
-// into the land, or a peninsula with sea down both sides as well. Returns null-free: retries with derived seeds until
+// into the land, a peninsula with sea down both sides as well, or an island. Returns null-free: retries with derived seeds until
 // the keep placement rules can be met.
 export function generateMap(seed, cfg = CONFIG) {
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -35,12 +35,16 @@ function tryGenerate(seed, cfg) {
     }
   }
 
+  // An island has sea along every edge; any other coast runs off the bottom.
+  const island = !!mc.island;
+
   // Remove lakes: water not connected to the top row becomes land.
   const seaReach = flood(w, h, (x, y) => y === 0, (i) => terrain[i] === T.WATER);
   for (let i = 0; i < w * h; i++) if (terrain[i] === T.WATER && !seaReach[i]) terrain[i] = T.LAND;
 
-  // Remove islands: keep only land connected to the bottom row.
-  const landReach = flood(w, h, (x, y) => y === h - 1, (i) => terrain[i] !== T.WATER);
+  // Remove stray islands: keep only land connected to the bottom row, or to
+  // the middle of the map.
+  const landReach = flood(w, h, (x, y) => (island ? x === w >> 1 && y === h >> 1 : y === h - 1), (i) => terrain[i] !== T.WATER);
   for (let i = 0; i < w * h; i++) if (terrain[i] !== T.WATER && !landReach[i]) terrain[i] = T.WATER;
 
   // Shore: land touching water becomes sand.
@@ -65,6 +69,11 @@ function tryGenerate(seed, cfg) {
       if (r.x0 < 1 || r.y0 < 1 || r.x1 > w - 2 || r.y1 > h - 2) continue;
       // Leave open sea in front, even after the headland below pushes out.
       if (r.y0 - (mc.shoreClearance ?? 0) - 2 < (mc.openSeaRows ?? 3)) continue;
+      if (island) {
+        // The same on the other three sides, so headlands leave ships room.
+        const pad = (mc.shoreClearance ?? 0) + 2;
+        if (r.y1 + pad > h - 1 - (mc.openSeaRows ?? 3) || r.x0 - pad < 2 || r.x1 + pad > w - 3) continue;
+      }
       let ok = true;
       for (let y = r.y0; y <= r.y1 && ok; y++)
         for (let x = r.x0; x <= r.x1 && ok; x++) if (terrain[idx(x, y)] !== T.LAND) ok = false;
@@ -158,7 +167,7 @@ function tryGenerate(seed, cfg) {
         if (terrain[idx(x, y)] === T.SAND && isWaterAt(x, y - 1)) landingSites.push({ x, y, ax: x, ay: y - 1 });
   }
 
-  return { w, h, terrain, keeps, bonusPlots, landingSites, channel: channel && channel.end, channelMouth: channel && channel.mouth };
+  return { w, h, terrain, keeps, bonusPlots, landingSites, island, channel: channel && channel.end, channelMouth: channel && channel.mouth };
 }
 
 // The outline of each coast type, as a test of whether tile (x, y) is sea.
@@ -177,6 +186,12 @@ function coastShape(mc, w, rng) {
   if (mc.kind === 'peninsula') {
     const cx = w / 2 - 0.5 + rng.range(-2, 2);
     return (x, y, n) => y < 6 + n * 3 || Math.abs(x - cx) > 9.5 + Math.max(0, y - 20) * 1.7 + n * 3;
+  }
+  if (mc.island) {
+    const [rx, ry] = mc.island;
+    const cx = w / 2 - 0.5;
+    const cy = mc.islandRow;
+    return (x, y, n) => x < 2 || x > w - 3 || y > mc.islandRow * 2 - 3 || (Math.abs(x - cx) / rx) ** 2.6 + (Math.abs(y - cy) / ry) ** 2.6 > 1 + n * 0.5;
   }
   return (x, y, n) => y < mc.coastRow + n * mc.coastWobble * 1.6;
 }

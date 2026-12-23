@@ -1,5 +1,6 @@
 import { WATER_Y } from '../render/terrain.js';
 import { S } from '../grid.js';
+import { SIDES } from '../coasts.js';
 import { standIn } from './recorder.js';
 import { cut, ease, lerp, mix, unit, firstClear, orbitShot, runIns } from './shots.js';
 
@@ -191,8 +192,11 @@ export function wayHome(game, heightAt) {
     if (s.sinking > 0) continue;
     const steps = [[s.x, s.y, s.hx, s.hy]];
     let [x, z] = [s.x, s.y];
+    // Straight out over the side it came from if it can, else at a slant.
+    const [ix, iz] = SIDES[s.side ?? 'top'].in;
+    const ways = [[0, 1], [0.7, 0.7], [-0.7, 0.7], [1, 0], [-1, 0]].map(([a, b]) => [-ix * b - iz * a, -iz * b + ix * a]);
     for (let i = 0; i < 40; i++) {
-      const way = [[0, -1], [0.7, -0.7], [-0.7, -0.7], [1, 0], [-1, 0]].find(([dx, dz]) => deep(x + dx * 1.2, z + dz * 1.2) && deep(x + dx * 0.5, z + dz * 0.5));
+      const way = ways.find(([dx, dz]) => deep(x + dx * 1.2, z + dz * 1.2) && deep(x + dx * 0.5, z + dz * 0.5));
       if (!way) break;
       x += way[0] * 0.3;
       z += way[1] * 0.3;
