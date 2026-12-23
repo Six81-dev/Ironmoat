@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { generateMap } from '../src/map.js';
 import { T } from '../src/grid.js';
 import { makeHeightField, gridLines, lineIndex, MARGIN } from '../src/render/terrain.js';
-import { keepPaths, craterSpots, paintWear, eraGround } from '../src/render/ground.js';
+import { WEAR_PAD, keepPaths, craterSpots, paintWear, eraGround } from '../src/render/ground.js';
 import { crownGeometry, pineGeometry, outcropGeometry } from '../src/render/scenery.js';
 import { packTextureSet } from '../src/render/texgen.js';
 
@@ -51,6 +51,28 @@ describe('ground', () => {
       for (const c of spots) expect(map.terrain[Math.floor(c.z) * map.w + Math.floor(c.x)]).toBe(T.LAND);
       expect(eraGround(era).mud).toBeGreaterThan(eraGround(1).mud);
     }
+  });
+
+  it('lets craters at the edge of the board run out in full', () => {
+    let spill = 0;
+    for (const seed of [1, 7, 42, 1000, 2024]) {
+      const map = generateMap(seed);
+      const { w, h } = map;
+      for (const era of [1, 3, 4, 5, 6]) {
+        const wear = paintWear({ w, h, map, keeps: map.keeps }, era, seed);
+        // A crater overlapping the far edge is still bare earth beyond it...
+        for (const c of craterSpots(map, map.keeps, era, seed)) {
+          if (h + 0.1 - c.z > c.r * 0.6) continue;
+          spill++;
+          expect(wear.at(c.x, h + 0.1)).toBeGreaterThan(0.6);
+        }
+        // ...and is gone by the edge of the painted area.
+        const e = WEAR_PAD - 0.05;
+        for (let x = -e; x < w + e; x += 0.25) expect(wear.at(x, -e) + wear.at(x, h + e)).toBe(0);
+        for (let z = -e; z < h + e; z += 0.25) expect(wear.at(-e, z) + wear.at(w + e, z)).toBe(0);
+      }
+    }
+    expect(spill).toBeGreaterThan(0);
   });
 
   it('paints grass that tiles without a seam', () => {

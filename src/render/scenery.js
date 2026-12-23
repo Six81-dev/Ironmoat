@@ -382,7 +382,7 @@ function rubbleGeometry() {
 
 // Woods on the land beyond the play area, thinning toward the coast, and a
 // sparser forest on the hills out to the horizon. Returns the far count.
-function buildTrees({ root, game, field, heightAt, q, dull }) {
+function buildTrees({ root, game, field, heightAt, terrain, q, dull }) {
   const { w, h } = game;
   const lite = q.scenery < 1;
   const near = [];
@@ -398,8 +398,9 @@ function buildTrees({ root, game, field, heightAt, q, dull }) {
       const pz = y + 0.2 + hash(k * 5) * 0.6;
       if (heightAt(px, pz) < -0.1) continue;
       // Low bushes along the edge of the woods, trees behind them.
-      if (out < 5 && hash(k * 19) < 0.3) bushes.push([px + 0.35, pz - 0.3, hash(k * 23), hash(k * 29)]);
-      if (out > 18 || hash(k) > 0.2 + Math.min(out, 6) * 0.065) continue;
+      // None grow in a crater that reaches past the board.
+      if (out < 5 && hash(k * 19) < 0.3 && terrain.wear.at(px + 0.35, pz - 0.3) < 0.3) bushes.push([px + 0.35, pz - 0.3, hash(k * 23), hash(k * 29)]);
+      if (out > 18 || hash(k) > 0.2 + Math.min(out, 6) * 0.065 || terrain.wear.at(px, pz) > 0.3) continue;
       if (out > (lite ? 6 : 12)) deep.push([px, heightAt(px, pz), pz, hash(k * 7), hash(k * 11)]);
       else near.push([px, pz, hash(k * 7), hash(k * 11)]);
     }
