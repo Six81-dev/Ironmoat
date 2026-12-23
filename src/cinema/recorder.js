@@ -9,7 +9,7 @@ const EVERY = 0.05; // seconds between frames; the replay fills in the rest
 const COAST = 0.5; // ships drift on for about this long after the last frame
 const WRECK_SECS = 2.5; // a sinking ship is gone after this (see Game.updateSinking)
 // What a shot causes, reported straight after its 'impact'.
-const CAUSED = new Set(['shipHit', 'sink', 'sapperKilled', 'wallBroken', 'scorched', 'emplHit', 'emplLost']);
+const CAUSED = new Set(['shipHit', 'sink', 'sapperKilled', 'wallBroken', 'scorched', 'emplHit', 'emplLost', 'bossWeak', 'bossTurret', 'bossStunned']);
 const lerp = (a, b, k) => a + (b - a) * k;
 
 export class Recorder {
@@ -103,7 +103,7 @@ export class Recorder {
     }
     this.frames.push({
       time,
-      ships: game.ships.map((s) => ({ ...s })),
+      ships: game.ships.map((s) => (s.boss ? { ...s, boss: { ...s.boss } } : { ...s })),
       emplacements: game.emplacements.map((e) => ({ ...e })),
       sappers: game.sappers.map((s) => ({ ...s })),
       shots: game.projectiles.map((p) => ({ ...p })),

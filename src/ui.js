@@ -2,6 +2,7 @@ import { PHASE } from './game.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT } from './eras.js';
 import { SIDES } from './coasts.js';
+import { weakSpots } from './bosses.js';
 import { artUrl, setBackdrop, preload, PHASE_ART, TOAST_ICONS, toastIcon, TIPS, tipSeen, markTip } from './art.js';
 
 // What each era's weapon does, in a line, for the title screen and banners.
@@ -114,6 +115,9 @@ export function saveHighScore(entry) {
   return { list: top, rank: top.indexOf(entry) };
 }
 
+// A boss's name in the middle of a sentence.
+const midName = (name) => name.replace(/^The /, 'the ');
+
 const SHIP_NAMES = { skiff: 'Skiff', barge: 'Troop barge', galley: 'Fire galley', flagship: 'Flagship' };
 
 // Notices: how long each stays up, its fade-out, and how many show at once.
@@ -163,6 +167,11 @@ export class UI {
       cineTitle: $('cine-title'),
       cineSub: $('cine-sub'),
       cineTally: $('cine-tally'),
+      boss: $('boss-bar'),
+      bossName: $('boss-name'),
+      bossHits: $('boss-hits'),
+      bossFill: $('boss-fill'),
+      bossNote: $('boss-note'),
     };
     this.emblemKey = '';
     this.tipTimer = 0;
@@ -331,8 +340,8 @@ export class UI {
       title = 'Sappers ashore';
       sub = `${round} · Wall them in or shell them`;
     } else if (c.part === 'flagship') {
-      title = 'The flagship';
-      sub = `${game.cfg.ships.flagship.hits} hits to sink · Fires in volleys`;
+      title = game.era.boss.name;
+      sub = game.era.boss.attack;
       this.el.cineTally.classList.add('hidden');
     } else if (c.part === 'won') {
       title = `Era ${game.era.numeral} held`;
@@ -347,7 +356,7 @@ export class UI {
       title = c.weaponLost ? `${game.era.weapon} lost` : c.wall ? 'The wall is breached' : 'The enemy strikes';
       sub = `${round} · Enemy shot of the round`;
     } else {
-      const names = c.sunk.map((s) => SHIP_NAMES[s] || 'Ship');
+      const names = c.sunk.map((s) => (s === 'flagship' ? game.era.boss.name : SHIP_NAMES[s] || 'Ship'));
       title = names.length > 1 ? `${names.length} ships sunk with one shot` : names.length ? `${names[0]} sunk` : c.hit ? 'A solid hit' : 'Sappers stopped';
       sub = `${round} · Shot of the round · ${c.tiles} tiles`;
     }
@@ -471,6 +480,7 @@ export class UI {
   }
 
   handleEvents(events, game) {
+    const boss = game.era.boss;
     for (const e of events) {
       switch (e.type) {
         case 'phase': {
@@ -498,17 +508,29 @@ export class UI {
           this.toast('Home keep chosen. Walls raised.', '', TOAST_ICONS.homeChosen);
           break;
         case 'sink':
-          this.toast(`${SHIP_NAMES[e.ship] || 'Ship'} sunk  +${fmt(e.points)}`, 'good', TOAST_ICONS[e.ship]);
-          if (e.ship === 'flagship') this.banner('Flagship sunk!', 'The enemy fleet is leaderless', 2.2, { strip: 'flagship-sunk' });
+          this.toast(`${e.ship === 'flagship' ? boss.name : SHIP_NAMES[e.ship] || 'Ship'} sunk  +${fmt(e.points)}`, 'good', TOAST_ICONS[e.ship]);
+          if (e.ship === 'flagship') this.banner(`${boss.name} sunk!`, 'The enemy fleet is leaderless', 2.6, { strip: 'flagship-sunk' });
           break;
         case 'flagship':
-          this.banner('Flagship sighted', 'It takes 12 hits and fires in volleys', 2.8, { cutout: `flagship/${game.stage}` });
+          this.banner(boss.name, boss.weak, 3.2, { cutout: `flagship/${game.stage}` });
+          break;
+        case 'bossLeft':
+          this.banner('Quota sunk!', e.here ? `Now finish ${midName(boss.name)}` : `${boss.name} is still to come`, 2.4, { strip: 'fleet-broken' });
+          break;
+        case 'bossLeaves':
+          this.toast(`${boss.name} sails away`, 'bad', TOAST_ICONS.fleetWithdraws);
+          break;
+        case 'bossStunned':
+          this.toast('Direct hit! Its attack is broken', 'good', TOAST_ICONS.flagship);
+          break;
+        case 'bossTurret':
+          this.toast('Turret knocked out!', 'good', TOAST_ICONS.flagship);
           break;
         case 'scorched':
           this.tip('scorch');
           break;
         case 'quota':
-          this.banner('Fleet broken!', game.keepEnclosed() ? 'Hold your walls until the Siege ends' : 'Close a wall around a keep to win', 2.2, { strip: 'fleet-broken' });
+          this.banner(events.some((x) => x.type === 'sink' && x.ship === 'flagship') ? `${boss.name} sunk!` : 'Fleet broken!', game.keepEnclosed() ? 'Hold your walls until the Siege ends' : 'Close a wall around a keep to win', 2.2, { strip: 'fleet-broken' });
           break;
         case 'sapperKilled':
           this.toast(e.how === 'walled' ? `Sapper walled in  +${e.points}` : `Sapper down  +${e.points}`, 'good', TOAST_ICONS.sapperKilled);
@@ -597,6 +619,7 @@ export class UI {
       extra = bits.join(' · ');
     }
     this.el.extra.textContent = extra;
+    this.updateBoss(game);
 
     const mend = game.phase === PHASE.MEND && game.piece;
     this.el.pieces.classList.toggle('hidden', !mend);
@@ -622,6 +645,28 @@ export class UI {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.el.banner.classList.add('fade');
     }
+  }
+
+  // The boss's name, how much of it is left, and what it is up to.
+  updateBoss(game) {
+    const s = game.phase === PHASE.ARM || game.phase === PHASE.SIEGE ? game.boss : null;
+    this.el.boss.classList.toggle('hidden', !s);
+    document.body.classList.toggle('boss-up', !!s);
+    if (!s) return;
+    const spec = game.era.boss;
+    const { state, kind, stunned, ramming } = s.boss;
+    const open = game.phase === PHASE.SIEGE && !game.warning && weakSpots(s).some((w) => w.open);
+    const placed = kind === 'castle' || kind === 'ironclad'; // a weak place, not a moment
+    let note = placed && open ? spec.short : spec.weak;
+    if (stunned) note = 'Stunned!';
+    else if (open && !placed) note = spec.short;
+    else if (state === 'aim' || ramming) note = 'It is about to strike!';
+    this.el.bossName.textContent = spec.name;
+    this.el.bossHits.textContent = `${s.maxHits - s.hits} / ${s.maxHits}`;
+    this.el.bossFill.style.width = `${(100 * (s.maxHits - s.hits)) / s.maxHits}%`;
+    this.el.bossNote.textContent = note;
+    this.el.boss.classList.toggle('weak', stunned || (open && !placed));
+    this.el.boss.classList.toggle('danger', !(open && !placed) && (state === 'aim' || !!ramming));
   }
 
   // End-of-stage card. `opts`: { title, sub, primary: [label, fn], secondary?: [label, fn], record? }

@@ -15,6 +15,8 @@ import { clonePbr } from './materials.js';
 import { makeWeapon, prewarmWeapon, makeProjectile } from './weapons.js';
 import { makeSapper, animateSapper } from './troops.js';
 import { makeShip, animateShip, prewarmFleet } from './fleet.js';
+import { makeBossShip, BossMarks, strikeMarks } from './bosses.js';
+import { weakSpots } from '../bosses.js';
 import { Effects } from './effects.js';
 import { Environment } from './environment.js';
 import { makeHeightField, buildTerrain, WATER_Y, MARGIN } from './terrain.js';
@@ -30,7 +32,7 @@ import { flightPoint } from './flight.js';
 import { ResolutionGovernor } from './resolution.js';
 
 const NO_SHIFT = [0, 0];
-const SHIP_LEN = { skiff: 1.65, barge: 1.85, galley: 2.1, flagship: 3.1 };
+const SHIP_LEN = { skiff: 1.65, barge: 1.85, galley: 2.1, flagship: 5 };
 
 // Soft charred-ground decal texture for scorch marks.
 function scorchTexture() {
@@ -588,6 +590,7 @@ export class WorldView {
     this.sapperViews = new Map();
     this.projViews = new Map();
     this.buildGhosts();
+    this.bossMarks = new BossMarks(this.root);
   }
 
   // Lowest ground under a square footprint, so models never float.
@@ -731,6 +734,7 @@ export class WorldView {
     this.syncShips(dt);
     this.syncSappers(dt);
     this.syncProjectiles();
+    this.syncBossMarks();
     this.syncGhosts(ui);
     this.effects.update(dt);
     windTime.value = this.time;
@@ -904,7 +908,7 @@ export class WorldView {
       live.add(s.id);
       let v = this.shipViews.get(s.id);
       if (!v) {
-        v = makeShip(s.type, g.stage, s.armoured);
+        v = s.boss ? makeBossShip(s.boss.kind, g.stage) : makeShip(s.type, g.stage, s.armoured);
         v.angle = -Math.atan2(s.hy, s.hx);
         this.root.add(v.group);
         this.shipViews.set(s.id, v);
@@ -922,6 +926,10 @@ export class WorldView {
       v.group.position.set(px, WATER_Y + 0.05 + bob - s.sinking * 0.45, pz);
       v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 + s.sinking * 0.5, v.angle, Math.sin(this.time * 1.1 + s.id * 1.7) * 0.025 + s.sinking * 0.25);
       animateShip(v, this.time, s.id);
+      if (s.boss) {
+        v.poseBoss(s, dt, this.time);
+        this.bossSmoke(s, v, dt);
+      }
       if (v.troops) v.troops.visible = !s.landed;
       if (v.radar) v.radar.rotation.y = this.time * 3;
       if (v.flame) {
@@ -947,10 +955,11 @@ export class WorldView {
       }
       // Damaged ships burn: flames on deck and a dark smoke column.
       if (s.hits > 0 && s.sinking < 0.8) {
-        const L = SHIP_LEN[s.type] || 1.8;
+        const L = (SHIP_LEN[s.type] || 1.8) / (v.scale || 1);
+        const flames = s.boss ? Math.ceil((3 * s.hits) / s.maxHits) : Math.min(3, s.hits);
         const heat = Math.min(1, 0.45 + s.hits * 0.3);
         if (!v.burnSpots) v.burnSpots = [0, 1, 2].map((k) => new THREE.Vector3((hash(s.id * 3 + k) - 0.5) * L * 0.6, 0.3, (hash(s.id * 7 + k) - 0.5) * 0.3));
-        for (let k = 0; k < Math.min(3, s.hits); k++) {
+        for (let k = 0; k < flames; k++) {
           if (Math.random() < dt * 9 * heat) {
             const wp = v.group.localToWorld(this.tmpV.copy(v.burnSpots[k]));
             fx.fire(wp.x, wp.y, wp.z, { size: 0.28, life: 0.55, rise: 1.1, spread: 0.12, jitter: 0.12, intensity: 4 });
@@ -971,6 +980,36 @@ export class WorldView {
         this.shipViews.delete(id);
       }
     }
+  }
+
+  // Wrecked turrets smoke, and a ship aground churns up the shallows.
+  bossSmoke(s, v, dt) {
+    const fx = this.effects;
+    const b = s.boss;
+    if (s.sinking > 0) return;
+    if (b.turrets) {
+      weakSpots(s).forEach((w) => {
+        if (w.open) return;
+        if (Math.random() < dt * 9) fx.fire(w.x, 0.55, w.y, { size: 0.3, life: 0.5, rise: 1, spread: 0.15, intensity: 4 });
+        if (Math.random() < dt * 6) fx.smoke(w.x, 0.7, w.y, { size: 0.35, grow: 1.6, color: 0x24221f, alpha: 0.75, life: 2.6, rise: 1.1 });
+      });
+    }
+    if (b.kind !== 'ram') return;
+    if (b.ramming && Math.random() < dt * 30) fx.smallSplash(s.x + s.hx * 2.4, s.y + s.hy * 2.4, 1.3);
+    if (b.state === 'open') {
+      v.group.position.y += 0.07;
+      v.group.rotation.z += 0.05;
+      if (Math.random() < dt * 8) fx.smallSplash(s.x - s.hx * 1.2, s.y - s.hy * 1.2, 0.8);
+    }
+  }
+
+  // Marks the tiles a boss is about to hit, and its weak spot while it shows.
+  syncBossMarks() {
+    const g = this.game;
+    const boss = !this.film && !g.warning && g.phase === PHASE.SIEGE ? g.boss : null;
+    const marks = this.film || g.phase !== PHASE.SIEGE ? [] : strikeMarks(g);
+    const spots = !boss ? [] : weakSpots(boss).filter((w) => w.open).map((w) => ({ ...w, size: boss.boss.kind === 'castle' || boss.boss.kind === 'ironclad' ? 0.9 : 1.7 }));
+    this.bossMarks.update({ marks, spots, time: this.time, heightAt: this.heightAt, sea: WATER_Y });
   }
 
   syncSappers(dt) {
@@ -1032,6 +1071,7 @@ export class WorldView {
       let m = this.projViews.get(p.id);
       if (!m) {
         m = makeProjectile(p.kind, p.owner);
+        if (p.big) m.scale.setScalar(p.kind === 'missile' ? 1.3 : 2);
         m.userData.last = null;
         this.root.add(m);
         this.projViews.set(p.id, m);
@@ -1136,7 +1176,7 @@ export class WorldView {
         case 'impact':
           fx.impact(e, gy(e.x, e.y));
           if (e.owner === 'player' && (e.kind === 'mortar' || e.kind === 'missile')) this.shake = Math.max(this.shake, 0.25);
-          if (e.owner === 'enemy') this.shake = Math.max(this.shake, 0.25);
+          if (e.owner === 'enemy') this.shake = Math.max(this.shake, e.big ? 0.6 : 0.25);
           break;
         case 'wallBroken':
           fx.wallBroken(e.x, e.y, gy(e.x, e.y));
@@ -1171,6 +1211,23 @@ export class WorldView {
           fx.smoke(e.x, 0.35, e.y, { count: 3, size: 0.2, grow: 0.9, color: 0x8a867e, alpha: 0.6, life: 1.6, rise: 0.4 });
           break;
         }
+        case 'bossFire':
+          fx.bossFire(e, this.game.ships.find((s) => s.id === e.id));
+          this.shake = Math.max(this.shake, 0.3);
+          break;
+        case 'bossRam':
+          fx.bossRam(e.x, e.y, Math.max(WATER_Y, gy(e.x, e.y)));
+          this.shake = Math.max(this.shake, 1);
+          break;
+        case 'bossWeak':
+          fx.bossWeak(e.x, e.y);
+          break;
+        case 'bossTurret':
+        case 'bossStunned':
+          fx.explosion(e.x, 0.6, e.y, 1.7);
+          fx.debris.spawn(this.game.stage >= 5 ? 'metal' : 'wood', e.x, 0.6, e.y, { count: 14, speed: 4, up: 6, size: 0.18, color: this.game.stage >= 5 ? 0x9a9a9a : 0xb88a5a, life: 3 });
+          this.shake = Math.max(this.shake, 0.7);
+          break;
         case 'emplHit':
           fx.explosion(e.x, gy(e.x, e.y) + 0.3, e.y, 0.6);
           fx.debris.spawn('wood', e.x, 0.6, e.y, { count: 4, speed: 2.5, up: 3.5, size: 0.12, color: 0xc89a6a });

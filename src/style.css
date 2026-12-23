@@ -80,6 +80,19 @@ b { font-weight: 600; }
 @media (max-height: 500px) { .subbar > div { font-size: 12px; } }
 #stat-extra { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
 
+/* The boss: name, what is left of it, and what it is doing. */
+#boss-bar { width: min(420px, calc(100vw - 24px)); margin: 6px auto 0; padding: 6px 14px 7px; border-radius: 10px; border-color: rgba(255, 106, 85, 0.55); }
+.boss-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+#boss-name { font-family: var(--display); font-weight: 700; font-size: clamp(14px, 2.2vmin, 17px); letter-spacing: 0.06em; color: var(--ink); }
+#boss-hits { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink-dim); }
+.boss-track { height: 8px; margin: 4px 0; border-radius: 4px; overflow: hidden; background: rgba(255, 255, 255, 0.1); }
+#boss-fill { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #8f2318, var(--red)); transition: width 0.25s; }
+#boss-note { font-size: 12px; line-height: 1.3; color: var(--ink-dim); }
+#boss-bar.danger #boss-note { color: #ffb09f; font-weight: 600; }
+#boss-bar.weak { border-color: var(--gold-hi); }
+#boss-bar.weak #boss-note { color: var(--gold-hi); font-weight: 600; }
+@media (max-height: 500px) { #boss-bar { width: min(340px, 50vw); padding: 3px 12px 4px; margin-top: 4px; } .boss-track { height: 6px; margin: 2px 0; } }
+
 #pieces { position: fixed; right: calc(var(--gap) + var(--safe-r)); top: 110px; display: flex; flex-direction: column; gap: 8px; }
 #pieces > div { border-radius: 12px; padding: 6px 6px 4px; text-align: center; }
 #pieces span { font-family: var(--display); font-weight: 600; font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em; color: var(--gold); display: block; }
@@ -313,6 +326,11 @@ body.touch #title-screen:not(.hidden) ~ .sound-btn, body.touch #over-screen:not(
 /* A cut-out needs headroom under the HUD bar. */
 #banner.with-cutout { top: 46%; }
 #banner-art.cutout { bottom: 100%; width: auto; max-width: min(70vw, 460px); max-height: 26vh; margin-bottom: -2%; filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.55)); }
+
+/* With a boss in the fight, the banner sits clear of its health bar. */
+body.boss-up #banner { top: 45%; }
+body.boss-up #banner.with-cutout { top: 56%; }
+body.boss-up #banner-art.cutout { max-height: 21vh; }
 
 /* Toast icons replace the dot. */
 .toast.has-icon { padding-left: 6px; }

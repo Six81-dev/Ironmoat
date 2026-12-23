@@ -130,7 +130,7 @@ function hitShot({ rec, hero, heightAt, clock, take, wide, sight, from, secs, se
   const x = ship ? ship.x : p.x1;
   const z = ship ? ship.y : p.y1;
   const y = ship ? WATER_Y : heightAt(x, z);
-  const big = ship && ship.type === 'flagship' ? 1.45 : 1;
+  const big = ship && ship.type === 'flagship' ? 2 : 1;
   const flip = (take % 2 ? -1 : 1) * (second ? -1 : 1);
   const others = ground.ships.filter((s) => s !== ship);
   // Other ships must not fill the lens or cross in front of the target.

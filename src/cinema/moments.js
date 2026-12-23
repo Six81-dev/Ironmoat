@@ -151,16 +151,16 @@ export function flagshipShot({ game, sight, ship, at, secs = 3.8, take = 0, wide
       const k = ease(t);
       const f = (ahead - 0.3 * k) * wide;
       const o = side * (out + 0.3 * k) * wide;
-      const pos = [p[0] + ship.hx * f - ship.hy * o, WATER_Y + 0.35 + 2 * k, p[2] + ship.hy * f + ship.hx * o];
-      return cut(pos, [p[0], 0.55 - 0.2 * k, p[2]], 46, [p[0], 0.6, p[2]], 0.3);
+      const pos = [p[0] + ship.hx * f - ship.hy * o, WATER_Y + 0.5 + 2.6 * k, p[2] + ship.hy * f + ship.hx * o];
+      return cut(pos, [p[0], 0.95 - 0.25 * k, p[2]], 46, [p[0], 0.9, p[2]], 0.3);
     },
   });
   const subject = (t) => at(ship, t).map((v, i) => (i === 1 ? 0.8 : v));
   return clearOfShips(game, others, at, subject, 1.6, (ok) => {
     const candidates = [];
-    for (const [ahead, out] of [[3.2, 2], [2.6, 2.9], [1.2, 3.7], [3.9, 0.9]])
+    for (const [ahead, out] of [[4.7, 2.8], [3.8, 4], [1.8, 5.2], [5.6, 1.4]])
       for (const side of [flip, -flip]) candidates.push(() => ({ shot: make(side, ahead, out), subject }));
-    return firstClear(sight, candidates.map((c) => () => ({ ...c(), ok }))) || firstClear(sight, candidates) || make(flip, 3.4, 3);
+    return firstClear(sight, candidates.map((c) => () => ({ ...c(), ok }))) || firstClear(sight, candidates) || make(flip, 4.8, 4.2);
   });
 }
 

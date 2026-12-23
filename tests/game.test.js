@@ -9,6 +9,7 @@ const quietCfg = () => {
   cfg.ships.skiff.fireMax = 999;
   cfg.ships.skiff.firstShot = [999, 999];
   cfg.fleet.bargeChance = 0;
+  cfg.fleet.bosses = false; // bosses have their own tests
   cfg.timers.warning = 0; // most tests skip the heads-up pause; it has its own tests
   return cfg;
 };

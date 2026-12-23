@@ -313,7 +313,8 @@ let last = performance.now();
 const STEP = 0.05;
 const MAX_FRAME = 0.25;
 const edgeArrowBox = document.getElementById('edge-arrows');
-const hudBottom = () => document.querySelector('.subbar').getBoundingClientRect().bottom;
+const bossBar = document.getElementById('boss-bar');
+const hudBottom = () => Math.max(document.querySelector('.subbar').getBoundingClientRect().bottom, bossBar.getBoundingClientRect().bottom); // 0 while hidden
 function frame(now) {
   view.adaptResolution((now - last) / 1000);
   const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
