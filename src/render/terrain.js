@@ -5,7 +5,7 @@ import { makeRng } from '../rng.js';
 import { textureSet } from './materials.js';
 import { quality } from './quality.js';
 import { ringGrid } from './ringgrid.js';
-import { eraGround, macroTexture, paintWear } from './ground.js';
+import { WEAR_PAD, eraGround, macroTexture, paintWear } from './ground.js';
 
 // The ground is one continuous height field: flat buildable land, sloping
 // beaches, rocky outcrops and a seabed that deepens away from shore. Past the
@@ -201,6 +201,7 @@ uniform sampler2D tMacro;
 uniform sampler2D tWear;
 uniform vec2 eraMud; // mud spread, grass dullness
 uniform vec2 gridSize;
+uniform float wearPad; // tiles the wear map reaches past the board
 uniform vec3 claimColor;
 uniform float waterY;
 uniform float gridAlpha;
@@ -239,10 +240,10 @@ if (cliff > 0.01) {
   cRock *= mix(1.0, mix(0.68, 1.2, smoothstep(0.25, 0.7, strata)), cliff);
 }
 vec3 cDirt = texture2D(tDirt, wuv * 0.35).rgb;
-// Worn paths, trampled ground and craters.
-vec2 wearUv = wuv / gridSize;
-float onBoard = step(0.0, wearUv.x) * step(0.0, wearUv.y) * step(wearUv.x, 1.0) * step(wearUv.y, 1.0);
-wear = mix(vec4(0.0, 0.0, 0.5, 0.5), texture2D(tWear, wearUv), onBoard);
+// Worn paths, trampled ground and craters, painted a little past the board.
+vec2 wearUv = (wuv + wearPad) / (gridSize + 2.0 * wearPad);
+float onWear = step(0.0, wearUv.x) * step(0.0, wearUv.y) * step(wearUv.x, 1.0) * step(wearUv.y, 1.0);
+wear = mix(vec4(0.0, 0.0, 0.5, 0.5), texture2D(tWear, wearUv), onWear);
 tw = clamp(vSplat, 0.0, 1.0) + vec4(1e-3, 0.0, 0.0, 0.0);
 // Sharpen the blend using texture detail so transitions look natural.
 float hn = texture2D(tDirt, wuv * 0.13).r;
@@ -392,6 +393,7 @@ export function buildTerrain(game, field, stage = 1) {
   const uniforms = {
     tMacro: { value: macroTexture() },
     tWear: { value: wear.tex },
+    wearPad: { value: WEAR_PAD },
     eraMud: { value: new THREE.Vector2(mud, dull) },
     tGrass: { value: grass.map },
     tSand: { value: sand.map },

@@ -9,6 +9,9 @@ import { makeFbm } from './texgen.js';
 // and a broad noise that breaks the grass into lush, dry and mossy patches.
 
 export const WEAR_RES = 6; // texels per tile
+// Tiles painted past each side of the board, so a crater or path near the edge
+// runs out in full instead of being cut off there.
+export const WEAR_PAD = 4;
 
 // Per era: how far the grass gives way to mud, how dull it turns, and the
 // number and size of craters.
@@ -78,8 +81,8 @@ function segDist(px, pz, [ax, az], [bx, bz]) {
 // `at(x, z)` reads the wear back for placing grass and flowers.
 export function paintWear(game, stage, seed) {
   const { w, h } = game;
-  const W = w * WEAR_RES;
-  const H = h * WEAR_RES;
+  const W = (w + WEAR_PAD * 2) * WEAR_RES;
+  const H = (h + WEAR_PAD * 2) * WEAR_RES;
   const noise = makeNoise2D(makeRng(seed ^ 0x77e1));
   const paths = keepPaths(game.keeps);
   const craters = craterSpots(game.map, game.keeps, stage, seed);
@@ -88,8 +91,8 @@ export function paintWear(game, stage, seed) {
   const relief = new Float32Array(W * H);
   for (let j = 0; j < H; j++) {
     for (let i = 0; i < W; i++) {
-      const x = (i + 0.5) / WEAR_RES;
-      const z = (j + 0.5) / WEAR_RES;
+      const x = (i + 0.5) / WEAR_RES - WEAR_PAD;
+      const z = (j + 0.5) / WEAR_RES - WEAR_PAD;
       // Bend the straight lines so paths wander.
       const px = x + fbm(noise, x * 0.22, z * 0.22, 2) * 1.6;
       const pz = z + fbm(noise, x * 0.22 + 31, z * 0.22 + 7, 2) * 1.6;
@@ -136,8 +139,8 @@ export function paintWear(game, stage, seed) {
     tex,
     craters,
     at(x, z) {
-      const i = Math.floor(x * WEAR_RES);
-      const j = Math.floor(z * WEAR_RES);
+      const i = Math.floor((x + WEAR_PAD) * WEAR_RES);
+      const j = Math.floor((z + WEAR_PAD) * WEAR_RES);
       return i < 0 || j < 0 || i >= W || j >= H ? 0 : wear[j * W + i];
     },
   };
