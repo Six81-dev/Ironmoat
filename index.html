@@ -53,6 +53,7 @@
         <div id="phase-hint"></div>
         <div id="stat-extra"></div>
         <div id="weather" class="hidden"><svg id="wind-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h10V5l8 7-8 7v-4.5H3z"/></svg><span id="weather-text"></span></div>
+        <div id="upgrade-chip" class="hidden"></div>
       </div>
       <div id="boss-bar" class="hidden panel">
         <div class="boss-row"><b id="boss-name"></b><span id="boss-hits"></span></div>
@@ -69,6 +70,10 @@
         <span class="power-ring"></span>
         <svg id="power-icon" viewBox="0 0 24 24" aria-hidden="true"></svg>
         <span id="power-label"></span>
+      </button>
+      <button id="upgrade-btn" class="hidden">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V6M6 11.5L12 5l6 6.5M7 20h10"/></svg>
+        <span>Upgrade<span class="mouse-only"> (U)</span></span>
       </button>
       <div class="touch-only touch-buttons">
         <button id="touch-pause" class="round small-round" aria-label="Pause">
@@ -115,7 +120,7 @@
         <p class="tag">Hold the coast. Enclose your keeps. Outgun the fleet, era by era.</p>
         <ol class="how">
           <li><b>Muster:</b> pick a home keep. A starter wall goes up around it.</li>
-          <li><b>Arm:</b> place weapons on your claimed (blue) land.</li>
+          <li><b>Arm:</b> place weapons on your claimed (blue) land. From round 2 you can trade one for an upgrade.</li>
           <li><b>Siege:</b> aim and click (or tap) to fire. Shots arc, so lead the ships. Sinking ships charges a special power. Some rounds bring a storm or fall at night; the forecast warns you.</li>
           <li><b>Mend:</b> lay stone pieces to close breaches. Stones are limited (spares score a bonus), and stone that walls in nothing crumbles. Only fully walled keeps count.</li>
         </ol>
@@ -161,6 +166,16 @@
         <div id="coast-cards"></div>
         <p class="small">Arrows show where ships come from. Tougher coasts multiply every point you earn there.</p>
         <button id="coast-back" class="secondary hidden">Back</button>
+      </div>
+    </div>
+
+    <div id="upgrade-screen" class="overlay hidden">
+      <div class="card wide">
+        <h1>Choose an upgrade</h1>
+        <p id="upgrade-cost" class="tag"></p>
+        <div id="upgrade-cards"></div>
+        <p class="small">You get one per stage, and it lasts until the stage ends. The Arm clock waits while you choose.</p>
+        <button id="upgrade-skip" class="secondary">Not now</button>
       </div>
     </div>
 

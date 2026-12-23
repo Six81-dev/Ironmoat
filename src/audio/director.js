@@ -144,6 +144,9 @@ export class SoundDirector {
         case 'powerReady':
           s.powerReady();
           break;
+        case 'upgrade':
+          s.upgrade();
+          break;
         case 'power':
           s.power(ev.kind, p.pan, game.era.power);
           break;

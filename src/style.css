@@ -456,6 +456,39 @@ body.film .touch-buttons button { pointer-events: none; }
   .coast-card canvas { width: 42%; flex: none; }
 }
 
+/* ---- weapon upgrades ------------------------------------------------------ */
+#upgrade-btn {
+  position: fixed; right: calc(14px + var(--safe-r)); bottom: calc(70px + var(--safe-b)); margin: 0; padding: 9px 18px 9px 12px; display: flex; align-items: center; gap: 8px;
+  border-radius: 999px; pointer-events: auto; touch-action: none; font-size: 15px; color: var(--gold-hi); background: var(--glass); border: 1px solid var(--gold-hi);
+}
+#upgrade-btn.hidden, body.choosing #banner { display: none; }
+#upgrade-btn svg { width: 22px; height: 22px; }
+body.touch #upgrade-btn { bottom: calc(76px + var(--safe-b)); }
+#upgrade-btn svg, .upgrade-card svg, #upgrade-chip svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.subbar > #upgrade-chip.hidden { display: none; }
+#upgrade-chip { display: flex; align-items: center; gap: 6px; color: var(--gold-hi); }
+#upgrade-chip svg { width: 16px; height: 16px; }
+#upgrade-chip.now { background: linear-gradient(180deg, var(--gold-hi), var(--gold)); color: #1b1608; }
+#upgrade-cards { display: flex; gap: 12px; justify-content: center; }
+#upgrade-cards .upgrade-card {
+  position: relative; flex: 1 1 0; min-width: 0; max-width: 290px; margin: 0; padding: 18px 14px 14px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+  font-family: var(--sans); font-weight: 400; font-size: 13px; line-height: 1.4; letter-spacing: 0.01em; color: var(--ink);
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--edge); box-shadow: none;
+}
+#upgrade-cards .upgrade-card:hover, #upgrade-cards .upgrade-card:focus-visible { border-color: var(--gold-hi); background: rgba(233, 196, 106, 0.12); outline: none; }
+.upgrade-card svg { width: 58px; height: 58px; color: var(--gold-hi); stroke-width: 1.3; }
+.upgrade-card kbd { position: absolute; left: 10px; top: 8px; font-family: var(--sans); font-size: 12px; color: var(--ink-dim); }
+.upgrade-words { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.upgrade-words > b { font-family: var(--display); font-size: 18px; color: var(--gold-hi); }
+.upgrade-change { font-variant-numeric: tabular-nums; }
+.upgrade-change i { font-style: normal; color: var(--ink-dim); }
+.upgrade-change strong { color: var(--green); font-size: 1.15em; }
+.upgrade-good { color: var(--ink-dim); }
+@media (orientation: portrait) and (max-width: 700px) {
+  #upgrade-cards { flex-direction: column; }
+  #upgrade-cards .upgrade-card { flex: none; max-width: none; flex-direction: row; text-align: left; padding: 12px; }
+}
+
 /* ---- arrows to ships out of view ------------------------------------------ */
 #edge-arrows { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 #edge-arrows > div { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%; background: var(--glass-flat); border: 1px solid var(--red); }
@@ -465,6 +498,15 @@ body.film .touch-buttons button { pointer-events: none; }
 body.film #edge-arrows { display: none; }
 /* A phone on its side: everything has to fit in ~350 px. */
 @media (max-height: 500px) and (orientation: landscape) {
+  #upgrade-screen .card { padding: 12px 18px; }
+  #upgrade-screen .tag { margin-bottom: 8px; }
+  #upgrade-screen p.small { display: none; }
+  #upgrade-cards .upgrade-card { padding: 10px; gap: 6px; font-size: 12px; }
+  .upgrade-card svg { width: 38px; height: 38px; }
+  .upgrade-words { gap: 2px; }
+  .upgrade-words > b { font-size: 15px; }
+  #upgrade-skip { margin-top: 8px; padding: 6px 28px; font-size: 14px; }
+  body.touch #upgrade-btn { bottom: calc(72px + var(--safe-b)); }
   #coast-screen .card { padding: 12px 18px; }
   #coast-screen .tag { margin-bottom: 8px; }
   #coast-screen p.small { display: none; }

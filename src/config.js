@@ -365,6 +365,20 @@ export const CONFIG = {
   // `replaces` ordinary ships. Times are in seconds.
   boss: { arrives: 0.5, outlast: 3, escort: 3, replaces: 2, firstAttack: [2.5, 4], rest: [1.5, 3], patience: 4, aim: 2.2, open: 1.5, stun: 3, minFlight: 0.9 },
 
+  // The upgrade picked once per stage (see upgrades.js). `from` is the first
+  // round that offers it, and `cards` how many are dealt.
+  upgrades: {
+    on: true,
+    from: 2,
+    cards: 3,
+    crews: { time: 0.75 }, // of the usual time from firing to ready
+    heavy: { every: 4, damage: 1 },
+    blast: { splash: 0.15 },
+    reach: { tiles: 4, under: 26 }, // not offered to weapons that reach this far
+    braced: { hits: 2 },
+    masons: { stones: 3 },
+  },
+
   fleet: {
     bosses: true, // false leaves them all in port
     maxShips: 16,

@@ -8,6 +8,7 @@ import { T, S, DIR4 } from './grid.js';
 import { stageConfig } from './eras.js';
 import { makePower, powerFull, chargePower, usePower, powerImpact, updatePlight } from './powers.js';
 import { STORM, forecast, makeWeather, startWeather, updateWeather, windDrift, shine } from './weather.js';
+import { makeUpgrade, applyUpgrade, readyIn } from './upgrades.js';
 import { makeBoss, readyBoss, updateBoss, hitBoss, hullDistance, canFloat, findBoss } from './bosses.js';
 
 export const PHASE = {
@@ -96,6 +97,9 @@ export class Game {
     this.bossFate = null; // 'sunk' or 'escaped' once the boss is dealt with
     this.power = makePower(); // see powers.js
     this.weather = makeWeather(cfg, this.seed, stage); // see weather.js
+    this.upgrade = makeUpgrade(cfg, this.seed); // see upgrades.js
+    this.choosing = false; // the upgrade cards are up, and the Arm clock waits
+    this.shotsFired = 0;
     this.sunk = 0;
     this.sappersKilled = 0;
     this.wavesSpawned = 0;
@@ -119,7 +123,8 @@ export class Game {
     this.wallsLost = 0;
     this.stonesLeft = 0;
     this.stonesGiven = 0;
-    this.stonesBonus = 0; // of stonesGiven, the open-keep bonus (scores nothing unused)
+    this.stonesBonus = 0; // of stonesGiven, the extras that score nothing unused
+    this.stonesForKeeps = 0; // of those, the open-keep bonus
     this.mendPlaced = new Set();
     this.events = [];
     this.sapperField = null;
@@ -294,7 +299,7 @@ export class Game {
   }
 
   canPlaceEmplacement(x, y) {
-    if (this.phase !== PHASE.ARM || this.warning || this.armLeft <= 0) return false;
+    if (this.phase !== PHASE.ARM || this.warning || this.choosing || this.armLeft <= 0) return false;
     for (let dy = 0; dy < 2; dy++) {
       for (let dx = 0; dx < 2; dx++) {
         const tx = x + dx;
@@ -331,13 +336,43 @@ export class Game {
     return true;
   }
 
+  // True while a weapon placement can be traded for an upgrade.
+  get upgradeReady() {
+    const u = this.upgrade;
+    return this.phase === PHASE.ARM && !this.warning && this.armLeft > 0 && !u.taken && u.cards.length > 0 && this.round >= this.cfg.upgrades.from;
+  }
+
+  // Shows or puts away the cards. The clock stands still while they are up.
+  chooseUpgrade(open) {
+    this.choosing = open && this.upgradeReady;
+    return this.choosing;
+  }
+
+  takeUpgrade(id) {
+    if (!this.upgradeReady || !this.upgrade.cards.includes(id)) return false;
+    this.choosing = false;
+    this.upgrade.taken = id;
+    applyUpgrade(this, id);
+    this.armLeft--;
+    if (this.armLeft === 0) this.armEndDelay = 0.8;
+    this.emit('upgrade', { id });
+    return true;
+  }
+
+  // Every fourth shot is heavy once that upgrade is in. `ahead` counts from the
+  // next shot to be fired.
+  heavyShot(ahead = 0) {
+    return this.upgrade.taken === 'heavy' && (this.shotsFired + ahead + 1) % this.cfg.upgrades.heavy.every === 0;
+  }
+
   endArm() {
-    if (this.phase !== PHASE.ARM || this.warning) return;
+    if (this.phase !== PHASE.ARM || this.warning || this.choosing) return;
     if (this.wavesSpawned === 0) this.spawnWave();
     for (const e of this.emplacements) {
       e.ready = true;
       e.inFlight = 0;
       e.reloadLeft = 0;
+      e.quickLeft = null;
     }
     for (const s of this.ships) this.armShip(s);
     startWeather(this);
@@ -424,6 +459,9 @@ export class Game {
       const d = Math.hypot(tx - cx, ty - cy);
       const dur = this.flightTime(d);
       const [wx, wy] = windDrift(this, dur);
+      const heavy = this.heavyShot();
+      this.shotsFired++;
+      if (this.upgrade.taken === 'crews' && k === burst - 1) e.quickLeft = readyIn(this, k * (w.burstGap || 0) + dur + w.reload);
       this.projectiles.push({
         id: this.nextId++,
         owner: 'player',
@@ -439,7 +477,8 @@ export class Game {
         t: -k * (w.burstGap || 0), // later shots in a burst wait their turn
         dur,
         apex: w.apexBase + d * w.apexPerTile,
-        damage: w.damage,
+        damage: w.damage + (heavy ? this.cfg.upgrades.heavy.damage : 0),
+        heavy,
         lockId: lock ? lock.id : null,
       });
     }
@@ -460,7 +499,17 @@ export class Game {
 
   updateEmplacements(dt) {
     for (const e of this.emplacements) {
-      if (e.ready || e.inFlight > 0) continue;
+      if (e.ready) continue;
+      if (e.quickLeft != null) {
+        // Quick crews load the next shot while the last is still in the air.
+        e.quickLeft -= dt;
+        if (e.quickLeft > 0) continue;
+        e.ready = true;
+        e.quickLeft = null;
+        e.inFlight = 0;
+        continue;
+      }
+      if (e.inFlight > 0) continue;
       e.reloadLeft -= dt;
       if (e.reloadLeft <= 0) e.ready = true;
     }
@@ -847,7 +896,7 @@ export class Game {
 
   playerImpact(p) {
     const e = this.emplacements.find((x) => x.id === p.emplId);
-    if (e) {
+    if (e && this.upgrade.taken !== 'crews') {
       e.inFlight = Math.max(0, e.inFlight - 1);
       if (e.inFlight === 0) {
         e.reloadLeft = this.weapon.reload;
@@ -857,7 +906,7 @@ export class Game {
     const w = this.weapon;
     const damage = p.damage ?? w.damage;
     const water = this.waterAt(p.x1, p.y1);
-    this.emit('impact', { shot: p.id, owner: 'player', kind: p.kind || this.era.id, x: p.x1, y: p.y1, water, splash: w.splash });
+    this.emit('impact', { shot: p.id, owner: 'player', kind: p.kind || this.era.id, x: p.x1, y: p.y1, water, splash: w.splash, heavy: !!p.heavy });
     // Ships are hit within the splash plus half a hull; on touch screens a
     // little more, since a fingertip can't aim as finely as a mouse.
     const reach = w.splash + 0.45 + (this.cfg.touchPlay ? this.cfg.touch?.hitAssist || 0 : 0);
@@ -1060,8 +1109,11 @@ export class Game {
     // Each standing keep the player doesn't hold yet (besides home) adds
     // stones and seconds, so walling in another keep is within reach.
     const bonus = mendBonus(this.openKeeps().length, this.cfg.mend);
-    this.stonesBonus = bonus.stones;
-    this.stonesLeft = this.stonesGiven = stoneBudget(this.wallsLost, this.cfg.mend) + bonus.stones;
+    // Master masons bring their own, which score nothing unused either.
+    const masons = this.upgrade.taken === 'masons' ? this.cfg.upgrades.masons.stones : 0;
+    this.stonesForKeeps = bonus.stones;
+    this.stonesBonus = bonus.stones + masons;
+    this.stonesLeft = this.stonesGiven = stoneBudget(this.wallsLost, this.cfg.mend) + this.stonesBonus;
     this.wallsLost = 0;
     this.mendPlaced.clear();
     this.enterPhase(PHASE.MEND, this.cfg.timers.mend + bonus.seconds);
@@ -1405,6 +1457,10 @@ export class Game {
 
   update(dt) {
     if (this.phase === PHASE.OVER || this.phase === PHASE.MUSTER) {
+      this.updateSinking(dt);
+      return;
+    }
+    if (this.choosing) {
       this.updateSinking(dt);
       return;
     }

@@ -107,6 +107,19 @@ export class Sfx {
     this.fanfare([62, 69, 74, 78], 0.11, 0.5, 0.45);
   }
 
+  // An upgrade fitted: two hammer blows on iron and a rising chord.
+  upgrade() {
+    const e = this.e;
+    const v = this.out({ gain: 0.8, verb: 0.3, life: 1.2 });
+    if (v) {
+      for (const k of [0, 0.16]) {
+        noise(e, v, e.now + 0.01 + k, { type: 'bandpass', f0: 2600, q: 5, dur: 0.09, peak: 0.5 });
+        tone(e, v, e.now + 0.01 + k, { f0: 1180 + k * 900, dur: 0.22, peak: 0.25 });
+      }
+    }
+    this.fanfare([57, 62, 66, 69], 0.09, 0.45, 0.35);
+  }
+
   // The power let go: what launches it and what is heard on the way down.
   power(kind, pan = 0, spec = {}) {
     const e = this.e;
