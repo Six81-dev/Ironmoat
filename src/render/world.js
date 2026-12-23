@@ -24,9 +24,11 @@ import { buildWater } from './water.js';
 import { makePost } from './post.js';
 import { quality } from './quality.js';
 
+import { KEEP } from './keep.js';
 import { coreGeometry, sideGeometry, postGeometry, turretGeometry, wallParts } from './walls.js';
 import { ResolutionGovernor } from './resolution.js';
 
+const NO_SHIFT = [0, 0];
 const SHIP_LEN = { skiff: 1.65, barge: 1.85, galley: 2.1, flagship: 3.1 };
 
 // Soft charred-ground decal texture for scorch marks.
@@ -64,6 +66,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 // and out over GLIDE_SECS.
 const TOP_DOWN_ROWS = 16;
 const GLIDE_SECS = 0.6;
+// The lens for play, and how long the camera takes to come back from a film.
+const FOV = 42;
+const RETURN_SECS = 1.3;
 // Steepest two-finger tilt (radians from straight down).
 const MIN_TILT = 0.05;
 
@@ -97,7 +102,7 @@ export class WorldView {
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.Fog(0xa9c9e4, 45, 115);
 
-    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 1400);
+    this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 1400);
     this.controls = new OrbitControls(this.camera, r.domElement);
     this.controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: null };
     this.controls.enableDamping = true;
@@ -132,6 +137,10 @@ export class WorldView {
     this.touchTopDown = false; // set by main on touch screens
     this.topDown = false;
     this.glide = null;
+    this.film = null; // the camera of a film in progress (see beginFilm)
+    this.filmHome = null;
+    this.shipShift = new Map(); // ship id -> [dx, dz] drawn away from its real place
+    this.flagRaise = null; // { id, k } while a won keep's flag goes up
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -167,7 +176,7 @@ export class WorldView {
     // Zoomed in on a phone, sit a little further out to sea: more room to
     // aim at ships, less forest below the map.
     const tz = this.h / 2 + (focused ? -1 : 1.5);
-    const halfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     const base = Math.hypot(31, 23.5);
     const fit = span / 2 / (halfTan * aspect);
     const dist = Math.max(base, fit);
@@ -205,6 +214,12 @@ export class WorldView {
   }
 
   setView(v) {
+    // A film has the camera: this is where it will come back to.
+    if (this.film) {
+      this.filmHome = v;
+      return;
+    }
+    this.setLens(FOV);
     this.controls.target.copy(v.target);
     this.camera.position.copy(v.pos);
     this.controls.update();
@@ -215,7 +230,7 @@ export class WorldView {
   topDownView() {
     const aspect = this.camera.aspect;
     const span = aspect < PORTRAIT_ASPECT ? Math.min(PORTRAIT_SPAN, this.w - 6) : this.w - 6;
-    const halfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     const dist = Math.max(span / 2 / (halfTan * aspect), TOP_DOWN_ROWS / 2 / halfTan);
     const halfW = Math.min(this.w / 2, dist * halfTan * aspect);
     const halfH = Math.min(this.h / 2, dist * halfTan);
@@ -243,16 +258,89 @@ export class WorldView {
   }
 
   glideTo(v) {
-    this.glide = { from: this.currentView(), to: v, t: 0 };
+    this.glide = { from: this.currentView(), to: v, t: 0, secs: GLIDE_SECS };
+  }
+
+  setLens(fov) {
+    if (this.camera.fov === fov) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // ---- films between phases (src/cinema) ----------------------------------
+
+  // Hands the camera over. The player's own view is kept for afterwards, and
+  // nothing the player does moves the camera until the film is done.
+  beginFilm() {
+    this.finishGlide();
+    this.filmHome = this.currentView();
+    this.film = {};
+    this.controls.enabled = false;
+  }
+
+  // Places the film camera: { pos, target, fov, focus, blur }. Upright screens get
+  // a taller lens, so the subject still fits across.
+  poseFilm(shot) {
+    const f = this.film;
+    f.pos = new THREE.Vector3(...shot.pos);
+    f.target = new THREE.Vector3(...shot.target);
+    const half = Math.tan(THREE.MathUtils.degToRad(shot.fov / 2));
+    const tall = Math.max(half, Math.min(half * 1.6, (half * 0.95) / this.camera.aspect));
+    f.fov = THREE.MathUtils.radToDeg(Math.atan(tall)) * 2;
+    f.focus = shot.focus;
+    f.blur = shot.blur;
+  }
+
+  // Gives the camera back with a sweep to where play goes on: the player's
+  // view, or the top-down one if touch Mend comes next.
+  endFilm() {
+    const from = this.film;
+    const home = this.filmHome;
+    this.film = null;
+    this.filmHome = null;
+    this.controls.enabled = true;
+    this.setView(home);
+    this.syncTopDown();
+    const to = this.glide ? this.glide.to : home;
+    this.flagRaise = null;
+    this.setClaimSweep(null);
+    if (this.post) this.post.setFocus(0, 0);
+    if (!from.pos) return;
+    this.glide = { from: { target: from.target, pos: from.pos }, to, t: 0, secs: RETURN_SECS, fov: from.fov };
+  }
+
+  applyFilm() {
+    const f = this.film;
+    this.camera.position.copy(f.pos);
+    this.camera.lookAt(f.target);
+    this.setLens(f.fov);
+    this.scene.fog.near = 45;
+    this.scene.fog.far = 230;
+    if (this.post) this.post.setFocus(f.focus, f.blur);
+  }
+
+  // Lights the claimed land from `center` outwards: k runs 0..1. null lights
+  // all of it, as in play.
+  setClaimSweep(center, k = 1) {
+    const u = this.terrain?.uniforms.claimSweep.value;
+    if (!u) return;
+    if (!center || k >= 1) u.set(0, 0, 1e4, 0);
+    else u.set(center[0], center[1], 1 + k * k * 24, 1 - k * 0.6);
   }
 
   stepGlide(dt) {
     const gl = this.glide;
     if (!gl) return;
-    gl.t = Math.min(1, gl.t + dt / GLIDE_SECS);
+    gl.t = Math.min(1, gl.t + dt / gl.secs);
     const k = gl.t * gl.t * (3 - 2 * gl.t);
     this.controls.target.lerpVectors(gl.from.target, gl.to.target, k);
     this.camera.position.lerpVectors(gl.from.pos, gl.to.pos, k);
+    if (gl.fov) {
+      // Coming back from a film: climb first, so the camera clears the walls.
+      this.camera.position.y = THREE.MathUtils.lerp(gl.from.pos.y, gl.to.pos.y, 1 - (1 - gl.t) ** 2.4);
+      this.setLens(THREE.MathUtils.lerp(gl.fov, FOV, k));
+      this.camera.lookAt(this.controls.target);
+    }
     if (gl.t >= 1) this.glide = null;
   }
 
@@ -266,6 +354,7 @@ export class WorldView {
   // Two fingers sliding up or down together: `dy` px up tilts toward the
   // horizon, down toward straight down.
   tiltBy(dy) {
+    if (this.film) return;
     this.finishGlide();
     const c = this.controls;
     const off = this.tmpV.copy(this.camera.position).sub(c.target);
@@ -282,6 +371,7 @@ export class WorldView {
   // where the camera faces, scaled by zoom so a key press feels the same at
   // any distance.
   panBy(right, forward) {
+    if (this.film) return;
     this.finishGlide();
     const c = this.controls;
     const cam = this.camera;
@@ -303,6 +393,7 @@ export class WorldView {
   // pinch out, so closer) and turns with the fingers by `turn` radians
   // (positive is clockwise on screen). Points are client [x, y].
   touchGesture(a, b, scale, turn = 0) {
+    if (this.film) return;
     this.finishGlide();
     const c = this.controls;
     const cam = this.camera;
@@ -378,6 +469,7 @@ export class WorldView {
     const cz = h / 2;
     this.focusX = null;
     this.focusZ = null;
+    this.shipShift.clear();
     this.topDown = false;
     this.savedView = null;
     this.fitCamera();
@@ -543,10 +635,18 @@ export class WorldView {
   update(dt, ui) {
     const g = this.game;
     this.time += dt;
-    this.syncTopDown();
-    this.stepGlide(dt);
-    this.controls.update();
-    this.clampView();
+    if (this.film) this.applyFilm();
+    else {
+      this.syncTopDown();
+      const sweeping = !!this.glide?.fov;
+      this.stepGlide(dt);
+      // The orbit controls would push a low film camera up and away at once.
+      if (!sweeping || !this.glide) {
+        this.controls.update();
+        this.clampView();
+      }
+      this.settleShips(dt);
+    }
     if (this.wallVersion !== g.structVersion) this.syncWalls();
     if (this.claimVersion !== g.claimVersion) this.syncClaimTint();
     if (this.scorchVersion !== g.scorchVersion) this.syncScorch();
@@ -641,6 +741,8 @@ export class WorldView {
       v.flagMat.color.setHex(k.home ? 0xf2c230 : held ? COLORS.player : 0xe8e2d0);
       v.flag.rotation.y = Math.sin(this.time * 0.7 + i) * 0.2;
       waveFlag(v.flag, this.time, i);
+      const up = this.flagRaise && this.flagRaise.id === k.id ? this.flagRaise.k : 1;
+      v.flag.position.y = KEEP.donjonTop + 0.8 - (1 - up) * 0.62;
       if (k.ruined) {
         v.roofs.forEach((r) => (r.visible = false));
         v.flag.visible = false;
@@ -680,7 +782,8 @@ export class WorldView {
       const target = -e.facing;
       let d = target - v.turret.rotation.y;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      v.turret.rotation.y += d * Math.min(1, dt * 12);
+      // In a film the crews heave their weapons round; in play they snap to aim.
+      v.turret.rotation.y += d * Math.min(1, dt * (this.film ? 2 : 12));
       v.animate(e.ready, dt, this.time);
       if (e.hp < e.maxHp) {
         if (Math.random() < dt * 3) this.effects.smoke(e.x + 1, 0.6, e.y + 1, { size: 0.3, grow: 1.2, color: 0x3a3632, alpha: 0.6, life: 2.2, rise: 0.8 });
@@ -693,6 +796,20 @@ export class WorldView {
         this.emplViews.delete(id);
       }
     }
+  }
+
+  // Ships still short of their places when a film is skipped sail the rest of
+  // the way while the camera comes back.
+  settleShips(dt) {
+    if (!this.shipShift.size) return;
+    const k = Math.exp(-dt * 5);
+    let far = 0;
+    for (const d of this.shipShift.values()) {
+      d[0] *= k;
+      d[1] *= k;
+      far = Math.max(far, Math.hypot(d[0], d[1]));
+    }
+    if (far < 0.02 || !this.game.warning) this.shipShift.clear();
   }
 
   syncShips(dt) {
@@ -715,8 +832,11 @@ export class WorldView {
         d = Math.atan2(Math.sin(d), Math.cos(d));
         v.angle += d * Math.min(1, dt * 3);
       }
+      const [shiftX, shiftZ] = this.shipShift.get(s.id) || NO_SHIFT;
+      const px = s.x + shiftX;
+      const pz = s.y + shiftZ;
       const bob = Math.sin(this.time * 2 + s.id) * 0.05;
-      v.group.position.set(s.x, WATER_Y + 0.05 + bob - s.sinking * 0.45, s.y);
+      v.group.position.set(px, WATER_Y + 0.05 + bob - s.sinking * 0.45, pz);
       v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 + s.sinking * 0.5, v.angle, Math.sin(this.time * 1.1 + s.id * 1.7) * 0.025 + s.sinking * 0.25);
       animateShip(v, this.time, s.id);
       if (v.troops) v.troops.visible = !s.landed;
@@ -729,7 +849,7 @@ export class WorldView {
       if (v.pennant) v.pennant.rotation.y = Math.sin(this.time * 3) * 0.3;
       // Wake data for the water shader: position, heading, length, speed.
       const moving = s.sinking === 0 ? 1 : Math.max(0, 1 - s.sinking * 2);
-      wakes.push({ x: s.x, z: s.y, fx: Math.cos(v.angle), fz: -Math.sin(v.angle), len: SHIP_LEN[s.type] || 1.8, speed: moving });
+      wakes.push({ x: px, z: pz, fx: Math.cos(v.angle), fz: -Math.sin(v.angle), len: SHIP_LEN[s.type] || 1.8, speed: moving });
       if (s.sinking === 0) {
         for (const local of v.smoke) {
           if (Math.random() < dt * 8) {
@@ -757,7 +877,7 @@ export class WorldView {
           const wp = v.group.localToWorld(this.tmpV.copy(v.burnSpots[0]));
           fx.smoke(wp.x, wp.y + 0.3, wp.z, { size: 0.3, grow: 1.6, color: 0x24221f, alpha: 0.75, life: 3, rise: 1.0, spread: 0.12 });
         }
-        if (Math.random() < dt * 3 * heat) fx.sparks(s.x, 0.4, s.y, { count: 1, speed: 1, life: 1, size: 0.05 });
+        if (Math.random() < dt * 3 * heat) fx.sparks(px, 0.4, pz, { count: 1, speed: 1, life: 1, size: 0.05 });
       }
       if (s.sinking > 0 && Math.random() < dt * 14) fx.bubbles(s.x, s.y, 1);
     }

@@ -136,6 +136,17 @@ can wreck a keep they reach. Shoot them, or wall them in.
 
 High scores are kept in the browser's local storage.
 
+## Films between phases
+
+Short films play in the gaps between phases (`src/cinema/`): the fleet sails in
+before each Siege, and the keeps raise their banners, with the round's score,
+before each later Arm. The shots are worked out from where ships, weapons, walls
+and keeps really stand; candidates whose view is blocked are passed over. The
+simulation is held still while a film plays, then the countdown runs as the
+camera sweeps back. Any tap or key skips. **Cinematics** on the title and pause
+cards picks Full (5 s), Short (2 s) or Off; devices set to reduce motion start on
+Off. Medium and High quality add depth of field.
+
 ## Sound
 
 Every sound is synthesized live with the Web Audio API; the game ships no audio
@@ -182,6 +193,7 @@ as mobile browsers require, and pauses while the tab is hidden.
 | `src/enclosure.js` | The enclosure rule (flood fill) |
 | `src/pieces.js` | Stone piece shapes and rotation |
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
+| `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
 | `src/render/texgen.js` | Procedural PBR texture painting (no DOM, testable) |
 | `src/render/materials.js` | PBR material library and the triplanar shader patch |

@@ -441,6 +441,32 @@ export class Sfx {
     if (phase === 'siege') noise(this.e, v, t, { type: 'highpass', f0: 5000, a: 0.005, dur: 1.4, peak: 0.25 });
   }
 
+  // A film opens: a deep hit with a long tail, under a slow swell of air.
+  filmOpen() {
+    const v = this.out({ gain: 0.7, verb: 0.7, life: 3.4 });
+    if (!v) return;
+    const t = this.e.now + 0.01;
+    tone(this.e, v, t, { f0: 72, f1: 34, a: 0.01, dur: 1.9, peak: 0.8 });
+    noise(this.e, v, t, { buf: 'brown', type: 'lowpass', f0: 420, f1: 90, a: 0.01, dur: 1.6, peak: 0.6 });
+    noise(this.e, v, t + 0.2, { buf: 'pink', type: 'bandpass', f0: 260, f1: 700, q: 0.8, a: 1.2, dur: 1.3, peak: 0.22 });
+  }
+
+  // The camera sweeps back to the player: a rush of air.
+  filmClose() {
+    const v = this.out({ gain: 0.5, verb: 0.3, life: 1.6 });
+    if (!v) return;
+    noise(this.e, v, this.e.now + 0.01, { buf: 'pink', type: 'bandpass', f0: 350, f1: 1500, q: 0.9, a: 0.45, dur: 0.75, peak: 0.6 });
+  }
+
+  // A line of the round's score comes up; each rings a step higher.
+  tally(i = 0) {
+    const v = this.out({ gain: 0.45, verb: 0.4, life: 1.1 });
+    if (!v) return;
+    const f = midiHz([74, 78, 81, 86][Math.min(i, 3)]);
+    tone(this.e, v, this.e.now, { f0: f, dur: 0.7, peak: 0.2 });
+    tone(this.e, v, this.e.now, { f0: f * 2.01, dur: 0.3, peak: 0.06 });
+  }
+
   // Countdown tick; `final` is the last one.
   tick(final = false) {
     const v = this.out({ gain: 1.8, verb: 0.1, life: 0.3 });

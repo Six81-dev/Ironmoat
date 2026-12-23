@@ -203,6 +203,7 @@ uniform vec2 eraMud; // mud spread, grass dullness
 uniform vec2 gridSize;
 uniform float wearPad; // tiles the wear map reaches past the board
 uniform vec3 claimColor;
+uniform vec4 claimSweep; // center x, z, radius lit so far, glow of its rim
 uniform float waterY;
 uniform float gridAlpha;
 vec4 tw;
@@ -237,7 +238,9 @@ if (cliff > 0.01) {
   vec2 side = rN.x > rN.z ? vWorldP.zy : vWorldP.xy;
   cRock = mix(cRock, texture2D(tRock, side * vec2(0.22, 0.3)).rgb, cliff);
   strata = sin(vWorldP.y * 2.6 + mB.r * 5.0 + mA.g * 6.0) * 0.5 + 0.5;
-  cRock *= mix(1.0, mix(0.68, 1.2, smoothstep(0.25, 0.7, strata)), cliff);
+  // From far off the layers would run together into stripes.
+  float layered = cliff * (1.0 - 0.85 * smoothstep(30.0, 70.0, length(vViewPosition)));
+  cRock *= mix(1.0, mix(0.68, 1.2, smoothstep(0.25, 0.7, strata)), layered);
 }
 vec3 cDirt = texture2D(tDirt, wuv * 0.35).rgb;
 // Worn paths, trampled ground and craters, painted a little past the board.
@@ -281,6 +284,8 @@ vec2 tf = tp - ti;
 float inside = step(0.0, ti.x) * step(0.0, ti.y) * step(ti.x, gridSize.x - 1.0) * step(ti.y, gridSize.y - 1.0);
 vec4 tile = texture2D(tTiles, (ti + 0.5) / gridSize) * inside;
 float claimed = step(0.5, tile.r);
+float sweepAt = distance(tp, claimSweep.xy) - claimSweep.z;
+float sweepOn = 1.0 - smoothstep(-0.6, 0.0, sweepAt);
 float buildable = step(0.5, tile.g);
 float edge = 0.0;
 if (claimed > 0.5) {
@@ -291,8 +296,9 @@ if (claimed > 0.5) {
   float e = min(min(mix(1.0, tf.x, l), mix(1.0, 1.0 - tf.x, r)), min(mix(1.0, tf.y, d), mix(1.0, 1.0 - tf.y, u)));
   edge = 1.0 - smoothstep(0.04, 0.12, e);
 }
-ground = mix(ground, ground * vec3(0.5, 0.72, 1.7), claimed * 0.85);
-ground = mix(ground, claimColor * 1.3 + 0.1, edge * 0.75);
+ground = mix(ground, ground * vec3(0.5, 0.72, 1.7), claimed * 0.85 * sweepOn);
+ground = mix(ground, claimColor * 1.3 + 0.1, edge * 0.75 * sweepOn);
+ground += vec3(0.06, 0.16, 0.5) * claimed * claimSweep.w * smoothstep(-1.6, -0.1, sweepAt) * sweepOn;
 vec2 gd = min(tf, 1.0 - tf);
 vec2 fw = fwidth(tp) * 1.2;
 float gl = 1.0 - min(smoothstep(0.0, fw.x + 0.01, gd.x), smoothstep(0.0, fw.y + 0.01, gd.y));
@@ -404,6 +410,7 @@ export function buildTerrain(game, field, stage = 1) {
     tTiles: { value: tTiles },
     gridSize: { value: new THREE.Vector2(w, h) },
     claimColor: { value: new THREE.Color(0x3d6fe0) },
+    claimSweep: { value: new THREE.Vector4(0, 0, 1e4, 0) },
     waterY: { value: WATER_Y },
     gridAlpha: { value: 0.16 },
   };
