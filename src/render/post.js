@@ -60,7 +60,7 @@ const FocusShader = {
     uniform float aspect;
     varying vec2 vUv;
     const int TAPS = 28;
-    const float MAX_R = 0.0085; // of the screen height
+    const float MAX_R = 0.0028; // of the screen height: a hint, not a haze
     float distAt(vec2 uv) {
       float z = texture2D(tDepth, uv).r;
       return near * far / (far - z * (far - near));
