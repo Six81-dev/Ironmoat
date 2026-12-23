@@ -3,8 +3,9 @@ import { makeRng } from './rng.js';
 import { makeNoise2D, fbm } from './noise.js';
 import { T, DIR4 } from './grid.js';
 
-// Generates a coastline map from a seed. The sea is along the top (row 0) and
-// ships sail in from there. Returns null-free: retries with derived seeds until
+// Generates a coastline map from a seed. The sea is along the top (row 0), and
+// `cfg.map.kind` picks the shape of the coast: an open shore, an inlet cut
+// into the land, or a peninsula with sea down both sides as well. Returns null-free: retries with derived seeds until
 // the keep placement rules can be met.
 export function generateMap(seed, cfg = CONFIG) {
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -25,11 +26,12 @@ function tryGenerate(seed, cfg) {
   const terrain = new Uint8Array(w * h);
   const idx = (x, y) => y * w + x;
 
-  // Coastline: water above a wobbly line.
+  // Coastline: water outside a wobbly outline.
+  const isSea = coastShape(mc, w, rng);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const coast = mc.coastRow + fbm(noise, x * 0.09, y * 0.14, 3) * mc.coastWobble * 1.6;
-      terrain[idx(x, y)] = y < coast || y < 3 ? T.WATER : T.LAND;
+      const sea = y < 3 || isSea(x, y, fbm(noise, x * 0.09, y * 0.14, 3));
+      terrain[idx(x, y)] = sea ? T.WATER : T.LAND;
     }
   }
 
@@ -101,6 +103,14 @@ function tryGenerate(seed, cfg) {
     markSand();
   }
 
+  // The inlet must still be open after the headlands, with a keep on each bank.
+  let channel = null;
+  if (mc.kind === 'inlet') {
+    channel = findChannel(w, h, terrain, isSea.cx);
+    if (!channel || channel.end.y < mc.inletDepth) return null;
+    if (!keeps.some((k) => k.x < channel.end.x) || !keeps.some((k) => k.x > channel.end.x)) return null;
+  }
+
   const inRing = (x, y, pad = 0) =>
     keeps.some((k) => x >= k.ring.x0 - pad && x <= k.ring.x1 + pad && y >= k.ring.y0 - pad && y <= k.ring.y1 + pad);
 
@@ -148,7 +158,52 @@ function tryGenerate(seed, cfg) {
         if (terrain[idx(x, y)] === T.SAND && isWaterAt(x, y - 1)) landingSites.push({ x, y, ax: x, ay: y - 1 });
   }
 
-  return { w, h, terrain, keeps, bonusPlots, landingSites };
+  return { w, h, terrain, keeps, bonusPlots, landingSites, channel: channel && channel.end, channelMouth: channel && channel.mouth };
+}
+
+// The outline of each coast type, as a test of whether tile (x, y) is sea.
+// `n` is that tile's noise, roughly -1 to 1.
+function coastShape(mc, w, rng) {
+  if (mc.kind === 'inlet') {
+    const cx = w / 2 - 0.5 + rng.range(-5, 5);
+    const sea = (x, y, n) => {
+      if (y < 8 + n * 4) return true;
+      const half = Math.max(2.2, 4.8 - Math.max(0, y - 8) * 0.17 + n * 2);
+      return Math.abs(x - cx) < half && y < 21 + n * 3;
+    };
+    sea.cx = cx;
+    return sea;
+  }
+  if (mc.kind === 'peninsula') {
+    const cx = w / 2 - 0.5 + rng.range(-2, 2);
+    return (x, y, n) => y < 6 + n * 3 || Math.abs(x - cx) > 9.5 + Math.max(0, y - 20) * 1.7 + n * 3;
+  }
+  return (x, y, n) => y < mc.coastRow + n * mc.coastWobble * 1.6;
+}
+
+// Follows an inlet down from the open sea near column `cx` for as long as it
+// stays at least three tiles wide. Returns the middle of
+// its first row and its last.
+function findChannel(w, h, terrain, cx) {
+  let x = Math.round(cx);
+  let end = null;
+  let mouth = null; // the first row with land on both sides
+  const wet = (tx, y) => tx >= 0 && tx < w && terrain[y * w + tx] === T.WATER;
+  for (let y = 5; y < h; y++) {
+    if (!wet(x, y)) x = [x - 1, x + 1].find((tx) => wet(tx, y)) ?? -1;
+    if (x < 0) break;
+    let l = x;
+    let r = x;
+    while (wet(l - 1, y)) l--;
+    while (wet(r + 1, y)) r++;
+    if (r - l < 2) break;
+    if (r - l < 14) {
+      x = Math.round((l + r) / 2);
+      mouth ||= { x, y };
+    }
+    end = { x, y };
+  }
+  return mouth && { mouth, end };
 }
 
 function flood(w, h, isSeed, passable) {

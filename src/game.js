@@ -1,6 +1,7 @@
 import { CONFIG } from './config.js';
 import { makeRng } from './rng.js';
 import { generateMap } from './map.js';
+import { SIDES, waveSides } from './coasts.js';
 import { computeClaim } from './enclosure.js';
 import { randomPiece, rotateCells } from './pieces.js';
 import { T, S, DIR4 } from './grid.js';
@@ -33,11 +34,13 @@ const HEADINGS = [
 export class Game {
   // `cfg` is the base config; the stage's era scales it (see eras.js).
   // `score` carries over between stages, and `retry` applies the retry perks.
-  // `touch` is for touch-screen play, which gets a longer Mend.
-  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false, touch = false } = {}) {
-    cfg = stageConfig(cfg, stage, { retry, touch });
+  // `touch` is for touch-screen play, which gets a longer Mend, and `coast` is
+  // the coast type (see coasts.js), which shapes the map and scales the score.
+  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false, touch = false, coast = 'shore' } = {}) {
+    cfg = stageConfig(cfg, stage, { retry, touch, coast });
     this.cfg = cfg;
     this.era = cfg.era;
+    this.coast = cfg.coast;
     this.weapon = cfg.weapon;
     this.retry = retry;
     this.seed = seed >>> 0;
@@ -90,6 +93,10 @@ export class Game {
     this.sunk = 0;
     this.sappersKilled = 0;
     this.wavesSpawned = 0;
+    // Sides ships have come from so far, and any the latest wave opened up.
+    this.seenSides = ['top'];
+    this.newSides = [];
+    this.firstFlank = this.seed & 1;
     this.finalRounds = 0; // Mends since the last wave sailed
     this.armLeft = 0;
     this.armGranted = 0;
@@ -136,6 +143,11 @@ export class Game {
     if (!this.inBounds(tx, ty)) return null;
     const i = this.idx(tx, ty);
     return this.structures[i] === S.KEEP ? this.keeps[this.owner[i]] : null;
+  }
+
+  // Points for something worth `n`, with the coast's bonus.
+  points(n) {
+    return Math.round(n * this.coast.score);
   }
 
   setScorch(i, rounds) {
@@ -444,7 +456,16 @@ export class Game {
       }
     }
     const n = Math.min(want, room);
-    for (let k = 0; k < n; k++) if (this.spawnShip(this.pickShipType())) count++;
+    const sides = waveSides(this.coast.sides, this.wavesSpawned + 1, this.firstFlank);
+    const came = new Set();
+    for (let k = 0; k < n; k++) {
+      const s = this.spawnShip(this.pickShipType(), sides[k % sides.length]);
+      if (!s) continue;
+      count++;
+      came.add(s.side);
+    }
+    this.newSides = [...came].filter((s) => !this.seenSides.includes(s));
+    this.seenSides.push(...this.newSides);
     this.wavesSpawned++;
     this.emit('wave', { n: this.wavesSpawned, count });
   }
@@ -454,19 +475,37 @@ export class Game {
     if (spec.firstShot) s.fireTimer = this.rng.range(spec.firstShot[0], spec.firstShot[1]);
   }
 
-  spawnShip(type) {
+  // A spot just inside the given edge of the map.
+  spawnSpot(side) {
+    if (side === 'top') return [this.rng.range(1.5, this.w - 1.5), this.rng.range(0.6, 4.5)];
+    const off = this.rng.range(0.6, 4.5);
+    return [side === 'left' ? off : this.w - off, this.rng.range(5, this.h * 0.7)];
+  }
+
+  // Where a barge that sailed in from `side` lands its sappers. With sea on
+  // several sides it takes a beach on its own, not one round the headland.
+  pickLanding(side, x, y) {
+    let sites = this.map.landingSites;
+    if (this.coast.sides.length > 1) {
+      const far = (s) => Math.hypot(s.x - x, s.y - y);
+      sites = [...sites].sort((a, b) => far(a) - far(b)).slice(0, Math.max(1, Math.ceil(sites.length / 3)));
+    }
+    return this.rng.pick(sites);
+  }
+
+  spawnShip(type, side = 'top') {
     const spec = this.cfg.ships[type];
     const armoured = type !== 'flagship' && this.rng.chance(this.cfg.fleet.armouredChance || 0);
     const hits = spec.hits + (armoured ? 1 : 0);
     for (let tries = 0; tries < 40; tries++) {
-      const x = this.rng.range(1.5, this.w - 1.5);
-      const y = this.rng.range(0.6, 4.5);
+      const [x, y] = this.spawnSpot(side);
       if (this.terrainAt(Math.floor(x), Math.floor(y)) !== T.WATER) continue;
       if (this.ships.some((s) => Math.hypot(s.x - x, s.y - y) < 1.8)) continue;
-      const [hx, hy] = HEADINGS[2];
+      const [hx, hy] = SIDES[side].in;
       const ship = {
         id: this.nextId++,
         type,
+        side,
         armoured,
         x,
         y,
@@ -481,7 +520,7 @@ export class Game {
         detour: 0,
         sinking: 0,
         landed: false,
-        target: type === 'barge' ? this.rng.pick(this.map.landingSites) : null,
+        target: type === 'barge' ? this.pickLanding(side, x, y) : null,
       };
       if (this.phase === PHASE.SIEGE) this.armShip(ship);
       this.ships.push(ship);
@@ -533,6 +572,15 @@ export class Game {
     return HEADINGS[(a + 8) % 8];
   }
 
+  // Toward the mouth of the inlet, then up it.
+  channelHeading(s) {
+    const c = this.map.channel;
+    const mouth = this.map.channelMouth;
+    const to = s.y < mouth.y - 1 && Math.abs(s.x - mouth.x) > 2 ? mouth : c;
+    const a = Math.round(Math.atan2(to.y - s.y, to.x + 0.5 - s.x) / (Math.PI / 4));
+    return HEADINGS[(a + 8) % 8];
+  }
+
   randomHeading(s) {
     if (this.closingIn() && this.rng.chance(0.75)) {
       const h = this.closeInHeading(s);
@@ -541,8 +589,16 @@ export class Game {
         return;
       }
     }
-    // Ships drift toward the coast (down the map) more often than away.
-    const weighted = HEADINGS.map((h) => [h, h[1] > 0.1 ? 3 : h[1] < -0.1 ? 1 : 2]);
+    if (this.map.channel && this.rng.chance(this.coast.channelPull ?? 0)) {
+      [s.hx, s.hy] = this.channelHeading(s);
+      return;
+    }
+    // Ships drift toward the coast more often than away.
+    const [ix, iy] = SIDES[s.side].in;
+    const weighted = HEADINGS.map((h) => {
+      const inward = h[0] * ix + h[1] * iy;
+      return [h, inward > 0.1 ? 3 : inward < -0.1 ? 1 : 2];
+    });
     const [hx, hy] = this.rng.weighted(weighted);
     s.hx = hx;
     s.hy = hy;
@@ -725,8 +781,9 @@ export class Game {
   sinkShip(s) {
     s.sinking = 0.0001;
     this.sunk++;
-    this.score += this.cfg.score.shipPerHit * s.maxHits;
-    this.emit('sink', { id: s.id, x: s.x, y: s.y, ship: s.type, armoured: s.armoured, points: this.cfg.score.shipPerHit * s.maxHits });
+    const points = this.points(this.cfg.score.shipPerHit * s.maxHits);
+    this.score += points;
+    this.emit('sink', { id: s.id, x: s.x, y: s.y, ship: s.type, armoured: s.armoured, points });
     if (this.sunk >= this.cfg.fleet.quota && !this.stageWon) {
       this.stageWon = true;
       this.emit('quota', {});
@@ -736,8 +793,9 @@ export class Game {
   killSapper(sp, how) {
     this.sappers = this.sappers.filter((x) => x !== sp);
     this.sappersKilled++;
-    this.score += this.cfg.score.sapper;
-    this.emit('sapperKilled', { x: sp.x + 0.5, y: sp.y + 0.5, how, points: this.cfg.score.sapper });
+    const points = this.points(this.cfg.score.sapper);
+    this.score += points;
+    this.emit('sapperKilled', { x: sp.x + 0.5, y: sp.y + 0.5, how, points });
   }
 
   enemyImpact(p) {
@@ -794,17 +852,20 @@ export class Game {
     s.fireTimer = 99;
   }
 
-  // A leaving ship heads for the top edge, steering round headlands; if it is
+  // A leaving ship heads for the edge it came from, steering round headlands; if it is
   // boxed in for long it just slips away.
   sailHome(s, dt) {
     s.leaveTime += dt;
     const step = Math.max(0.6, s.speed) * 1.4 * dt;
-    const tries = [6, 5, 7, 4, 0];
-    for (const h of tries) {
-      const [hx, hy] = HEADINGS[h];
+    const { home } = SIDES[s.side];
+    const [ox, oy] = HEADINGS[home];
+    // How far the ship is from that edge, at most (negative once past it).
+    const toEdge = (x, y) => (oy ? y : ox < 0 ? x : this.w - x);
+    for (const turn of [0, -1, 1, -2, 2]) {
+      const [hx, hy] = HEADINGS[(home + turn + 8) % 8];
       const nx = s.x + hx * step;
       const ny = s.y + hy * step;
-      if (ny < 0.8 || (this.waterAt(nx, ny) && this.waterAt(nx + hx * 0.75, ny + hy * 0.75))) {
+      if (toEdge(nx, ny) < 0.8 || (this.waterAt(nx, ny) && this.waterAt(nx + hx * 0.75, ny + hy * 0.75))) {
         s.x = nx;
         s.y = ny;
         s.hx = hx;
@@ -812,7 +873,7 @@ export class Game {
         break;
       }
     }
-    if (s.y < -1.5 || s.leaveTime > 12) s.gone = true;
+    if (toEdge(s.x, s.y) < -1.5 || s.leaveTime > 12) s.gone = true;
   }
 
   // True when the ship's guns reach a held keep or an emplacement.
@@ -1163,20 +1224,21 @@ export class Game {
     this.updateHeld();
     let keepPts = 0;
     const held = this.heldKeeps();
-    for (const k of held) keepPts += k.home ? sc.homeKeep : sc.keep;
+    for (const k of held) keepPts += this.points(k.home ? sc.homeKeep : sc.keep);
     let tiles = 0;
     for (let i = 0; i < this.claimed.length; i++) if (this.claimed[i] && this.structures[i] !== S.KEEP) tiles++;
     let bonus = 0;
     for (const b of this.bonusPlots) {
       const bi = this.idx(b.x, b.y);
       b.claimed = !!this.claimed[bi] && !this.sapperAt(b.x, b.y) && !this.scorch[bi];
-      if (b.claimed) bonus += sc.bonus;
+      if (b.claimed) bonus += this.points(sc.bonus);
     }
     // Unused stones score only if a keep is still held.
-    const sparePts = held.length ? spare * sc.spareStone : 0;
-    const gained = keepPts + tiles * sc.tile + bonus + sparePts;
+    const sparePts = held.length ? this.points(spare * sc.spareStone) : 0;
+    const tilePts = this.points(tiles * sc.tile);
+    const gained = keepPts + tilePts + bonus + sparePts;
     this.score += gained;
-    this.lastMend = { held: held.length, keepPts, tiles, tilePts: tiles * sc.tile, bonus, lost: lost.length, trapped, spare, sparePts, crumbled, gained };
+    this.lastMend = { held: held.length, keepPts, tiles, tilePts, bonus, lost: lost.length, trapped, spare, sparePts, crumbled, gained };
     this.emit('mendResult', this.lastMend);
     this.decayScorch();
 
@@ -1186,7 +1248,7 @@ export class Game {
     if (held.length === 0) {
       this.finish('lost');
     } else if (this.stageWon) {
-      this.score += sc.stageClear * this.stage;
+      this.score += this.points(sc.stageClear * this.stage);
       this.finish('won');
     } else {
       if (this.wavesSpawned < f.waves) this.spawnWave();

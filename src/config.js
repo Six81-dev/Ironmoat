@@ -31,6 +31,7 @@ export const CONFIG = {
     rockOutcrops: 4,
     coastRow: 12, // average row of the shoreline (sea is at the top, row 0)
     coastWobble: 4,
+    inletDepth: 15, // an inlet must reach at least this row
   },
 
   // Emplacements granted per Arm phase.
@@ -126,6 +127,7 @@ export const CONFIG = {
       mendCut: 0,
       keepCount: 6,
       coastWobble: 4,
+      coasts: ['shore'],
       bargeScale: 1,
       galleyChance: 0,
       armouredChance: 0,
@@ -146,6 +148,7 @@ export const CONFIG = {
       mendCut: 1,
       keepCount: 6,
       coastWobble: 4.5,
+      coasts: ['shore', 'inlet'],
       bargeScale: 1.15,
       galleyChance: 0,
       armouredChance: 0,
@@ -166,6 +169,7 @@ export const CONFIG = {
       mendCut: 1,
       keepCount: 5,
       coastWobble: 5,
+      coasts: ['shore', 'inlet', 'peninsula'],
       bargeScale: 1.1,
       galleyChance: 0.15,
       armouredChance: 0,
@@ -186,6 +190,7 @@ export const CONFIG = {
       mendCut: 2,
       keepCount: 5,
       coastWobble: 5.5,
+      coasts: ['shore', 'inlet', 'peninsula'],
       bargeScale: 1.1,
       galleyChance: 0.25,
       armouredChance: 0.2,
@@ -206,6 +211,7 @@ export const CONFIG = {
       mendCut: 4,
       keepCount: 4,
       coastWobble: 6,
+      coasts: ['shore', 'inlet', 'peninsula'],
       bargeScale: 1.2,
       galleyChance: 0.3,
       armouredChance: 0.45,
@@ -226,6 +232,7 @@ export const CONFIG = {
       mendCut: 4,
       keepCount: 4,
       coastWobble: 6,
+      coasts: ['shore'],
       bargeScale: 1.2,
       galleyChance: 0.35,
       armouredChance: 0.6,
@@ -236,6 +243,44 @@ export const CONFIG = {
       pieces: { 1: 5, 2: 10, 3: 25, 4: 35, 5: 25 },
     },
   ],
+
+  // Coast types (see coasts.js). `sides` are the edges ships sail in from,
+  // `score` multiplies every point earned in the stage, and `shipFire` scales
+  // the time between a ship's shots (lower is harder),
+  // `extraQuota` adds to the ships to sink, and `bargeScale` thins out troop
+  // barges, which find a longer shoreline easier to land on.
+  coasts: {
+    shore: {
+      name: 'Open shore',
+      level: 'Calm',
+      note: 'One long front. Every ship comes in from the open sea.',
+      score: 1,
+      sides: ['top'],
+    },
+    inlet: {
+      name: 'Inlet',
+      level: 'Hard',
+      note: 'The sea cuts deep inland, and ships sail in between your keeps.',
+      score: 1.25,
+      sides: ['top'],
+      keepMin: 3,
+      shipFire: 0.9,
+      extraQuota: 2,
+      bargeScale: 0.8,
+      channelPull: 0.35, // chance a turning ship makes for the inlet
+    },
+    peninsula: {
+      name: 'Peninsula',
+      level: 'Brutal',
+      note: 'Sea on three sides. Ships also come round both flanks.',
+      score: 1.5,
+      sides: ['top', 'left', 'right'],
+      shipFire: 0.9,
+      extraQuota: 2,
+      bargeScale: 0.6,
+      keepMin: 3,
+    },
+  },
 
   campaign: {
     quotaStep: 4, // extra ships to sink per stage

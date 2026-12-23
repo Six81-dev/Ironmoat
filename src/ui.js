@@ -1,6 +1,7 @@
 import { PHASE } from './game.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT } from './eras.js';
+import { SIDES } from './coasts.js';
 import { artUrl, setBackdrop, preload, PHASE_ART, TOAST_ICONS, toastIcon, TIPS, tipSeen, markTip } from './art.js';
 
 // What each era's weapon does, in a line, for the title screen and banners.
@@ -56,13 +57,26 @@ function phaseInfo(phase, era) {
   }
 }
 
+const WAY_WORDS = { left: '← Ships closing on the left', right: 'Ships closing on the right →', up: '↑ Ships closing from ahead', down: '↓ Ships closing from behind' };
+
+// The warning for sides the newest wave has opened up, or '' if none.
+function sideWarning(game, screenWay) {
+  if (!game.newSides.length || !screenWay) return '';
+  return game.newSides
+    .map((side) => {
+      const [x, y] = SIDES[side].in;
+      return WAY_WORDS[screenWay(-x, -y)];
+    })
+    .join(' · ');
+}
+
 // Banner text for the start of a timed phase: `name` for the countdown,
 // `go` once it begins, and a one-line `sub` saying what to do.
-function phaseBanner(phase, game) {
+function phaseBanner(phase, game, screenWay) {
   switch (phase) {
     case PHASE.ARM: {
       const what = game.armLeft === 1 ? game.era.weapon.toLowerCase() : game.era.plural.toLowerCase();
-      return { name: 'Arm', go: 'Arm', sub: `${game.armLeft} ${what} to place` };
+      return { name: 'Arm', go: 'Arm', sub: sideWarning(game, screenWay) || `${game.armLeft} ${what} to place` };
     }
     case PHASE.SIEGE:
       return { name: 'Siege', go: 'Siege!', sub: 'Fire on the fleet' };
@@ -160,6 +174,7 @@ export class UI {
     setBackdrop(this.el.pause, 'pause');
     preload(...Object.values(TOAST_ICONS).map((n) => `toast/${n}.webp`), ...Object.keys(PHASE_ART).map((p) => `emblem/${p}.webp`));
     this.touch = false;
+    this.screenWay = null; // WorldView.screenWay, set by main.js
     this.bannerTimer = 0;
     this.lastPieceKey = '';
   }
@@ -460,7 +475,7 @@ export class UI {
       switch (e.type) {
         case 'phase': {
           // Heads-up: name the coming phase and count down while the game is frozen.
-          const b = phaseBanner(e.phase, game);
+          const b = phaseBanner(e.phase, game, this.screenWay);
           if (b && e.warning > 0) {
             this.banner(`${b.name} in ${Math.ceil(e.warning)}`, b.sub, e.warning + 0.2, { strip: e.phase });
             this.warnShown = Math.ceil(e.warning);
@@ -514,6 +529,7 @@ export class UI {
           this.toast(e.why === 'unclaimed' ? `${game.era.weapon} lost: outside your walls` : `${game.era.weapon} destroyed`, 'bad', TOAST_ICONS.emplLost);
           break;
         case 'wave':
+          if (e.n > 1 && game.newSides.length) this.toast(sideWarning(game, this.screenWay), 'bad', TOAST_ICONS.wave, 'side');
           if (e.n > 1) this.toast(`Wave ${e.n}: ${e.count} more ships sighted`, 'bad', TOAST_ICONS.wave);
           break;
         case 'fleetWithdraws':
