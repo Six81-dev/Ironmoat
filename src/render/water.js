@@ -225,6 +225,10 @@ export function buildWater(bounds, depthTex, segs) {
       uniforms.shallowColor.value.setHex(0x3fb8b0).lerp(new THREE.Color(0x4f8f8a), t * 0.6);
       uniforms.deepColor.value.setHex(0x0b3f6a).lerp(new THREE.Color(0x163a52), t * 0.7);
     },
+    // Stills the water, for a cut in a film.
+    calm() {
+      for (const r of ripples) r.set(0, 0, -99, 0);
+    },
     ripple(x, z, strength = 1) {
       ripples[rippleNext].set(x, z, uniforms.uTime.value, strength);
       rippleNext = (rippleNext + 1) % MAX_RIPPLES;

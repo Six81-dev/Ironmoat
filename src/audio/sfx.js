@@ -463,6 +463,15 @@ export class Sfx {
     noise(this.e, v, t + secs, { buf: 'brown', type: 'lowpass', f0: 300, f1: 60, a: 0.01, dur: 2, peak: 0.6 });
   }
 
+  // Walls climbing out of the ground: stone grinding on stone for `secs`.
+  wallsRise(secs = 3) {
+    const v = this.out({ gain: 0.7, verb: 0.4, life: secs + 1 });
+    if (!v) return;
+    const t = this.e.now + 0.01;
+    noise(this.e, v, t, { buf: 'brown', type: 'lowpass', f0: 160, f1: 340, a: 0.4, hold: secs * 0.6, dur: secs * 0.4, peak: 0.8 });
+    for (let i = 0; i < 9; i++) noise(this.e, v, t + 0.2 + (i * secs) / 9.5, { type: 'bandpass', f0: 420 + (i % 3) * 130, q: 1.6, a: 0.02, dur: 0.22, peak: 0.28 });
+  }
+
   // The camera sweeps back to the player: a rush of air.
   filmClose() {
     const v = this.out({ gain: 0.5, verb: 0.3, life: 1.6 });

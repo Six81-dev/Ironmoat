@@ -205,7 +205,10 @@ function startStage({ stage, score, retry = false, seed }) {
   if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound, cinema };
   input.enabled = true;
   const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · choose your home keep`;
-  ui.eraIntro(stage, 3.2);
+  // The painting gives way to the coast itself, seen from the sea. A retry
+  // goes straight back to work.
+  if (!retry) cinema.arrive();
+  ui.eraIntro(stage, cinema.playing ? 2.6 : 3.2);
   ui.banner(eraTitle(game.era), sub, 3);
   ui.tip('muster');
 }

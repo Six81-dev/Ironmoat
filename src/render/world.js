@@ -290,6 +290,22 @@ export class WorldView {
     if (cut) this.cutPending = true;
   }
 
+  // Stone by stone, the walls around `center` climb out of the ground; k runs
+  // 0..1 and 1 leaves them standing as in play.
+  raiseWalls(center, k) {
+    this.wallRise = k < 1 ? { center, k } : null;
+    this.wallVersion = -1;
+  }
+
+  // Smoke from ruins at [x, y, z] points, over `dt` seconds.
+  smoulder(points, dt) {
+    for (const [x, y, z] of points) {
+      if (Math.random() < dt * 5) this.effects.smoke(x, y, z, { size: 0.35, grow: 1.7, color: 0x2e2a27, alpha: 0.55, life: 3.4, rise: 1.1, spread: 0.2, jitter: 0.3 });
+      if (Math.random() < dt * 4) this.effects.fire(x, y, z, { size: 0.22, life: 0.6, jitter: 0.5 });
+      if (Math.random() < dt * 1.5) this.effects.sparks(x, y, z, { count: 1, speed: 0.8, life: 1.1, size: 0.04 });
+    }
+  }
+
   clearActors() {
     for (const views of [this.emplViews, this.shipViews, this.sapperViews]) {
       for (const v of views.values()) this.root.remove(v.group);
@@ -298,6 +314,7 @@ export class WorldView {
     for (const m of this.projViews.values()) this.root.remove(m);
     this.projViews.clear();
     this.effects.hideAll();
+    this.water.calm();
     this.shake = 0;
     this.cutPending = false;
   }
@@ -316,8 +333,9 @@ export class WorldView {
   }
 
   // Gives the camera back with a sweep to where play goes on: the player's
-  // view, or the top-down one if touch Mend comes next.
-  endFilm() {
+  // view, or the top-down one if touch Mend comes next. After the `last` film of
+  // a stage what it showed stays, since the game is over.
+  endFilm(last = false) {
     const from = this.film;
     const home = this.filmHome;
     this.film = null;
@@ -325,14 +343,17 @@ export class WorldView {
     this.controls.enabled = true;
     this.effects.close = false;
     if (this.realGame) {
-      this.game = this.realGame;
+      if (!last) {
+        this.game = this.realGame;
+        this.cutPending = true;
+      }
       this.realGame = null;
-      this.cutPending = true;
     }
     this.setView(home);
     this.syncTopDown();
     const to = this.glide ? this.glide.to : home;
     this.flagRaise = null;
+    if (this.wallRise) this.raiseWalls(null, 1);
     this.setClaimSweep(null);
     if (this.post) this.post.setFocus(0, 0);
     if (!from.pos) return;
@@ -524,6 +545,8 @@ export class WorldView {
     this.walls = makeWallMeshes(w * h);
     for (const m of Object.values(this.walls)) this.root.add(m);
     this.wallVersion = -1;
+    this.wallRise = null;
+    this.builtVersion = -1;
     this.claimVersion = -1;
 
     this.keepViews = game.keeps.map((k) => {
@@ -714,6 +737,7 @@ export class WorldView {
 
   syncWalls() {
     const g = this.game;
+    const rise = this.wallRise;
     const { core, side, post, turret } = this.walls;
     const isWall = (x, y) => x >= 0 && y >= 0 && x < g.w && y < g.h && g.structures[y * g.w + x] === S.WALL;
     for (const m of Object.values(this.walls)) m.count = 0;
@@ -728,6 +752,13 @@ export class WorldView {
       const x = i % g.w;
       const y = (i - x) / g.w;
       this.dummy.position.set(x + 0.5, this.heightAt(x + 0.5, y + 0.5) * 0.5, y + 0.5);
+      if (rise) {
+        // Round the ring from both sides of the back wall to the sea front.
+        const turn = Math.abs(Math.atan2(x + 0.5 - rise.center[0], y + 0.5 - rise.center[1])) / Math.PI;
+        const up = Math.min(1, Math.max(0, (rise.k - turn * 0.68) / 0.32));
+        this.dummy.position.y -= 1.45 * (1 - up) ** 2;
+        if (up > 0 && up < 0.8 && Math.random() < 0.12) this.effects.dust(x + 0.5, this.heightAt(x + 0.5, y + 0.5) + 0.05, y + 0.5, { count: 1, size: 0.3, color: 0xb8a988, life: 1.3, speed: 0.8, alpha: 0.45 });
+      }
       this.tmpColor.setHSL(0.09, 0.12, 0.93 + (hash(i * 5) - 0.5) * 0.08);
       const parts = wallParts(isWall, x, y);
       put(core);
@@ -741,7 +772,8 @@ export class WorldView {
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
       m.computeBoundingSphere();
     }
-    this.terrain.setBuilt(g.structures);
+    if (this.builtVersion !== g.structVersion) this.terrain.setBuilt(g.structures);
+    this.builtVersion = g.structVersion;
     this.wallVersion = this.game.structVersion;
   }
 

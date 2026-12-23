@@ -62,6 +62,10 @@ export class SoundDirector {
     if (this.e.running) this.sfx.slowMotion(secs);
   }
 
+  wallsRise(secs) {
+    if (this.e.running) this.sfx.wallsRise(secs);
+  }
+
   at(x, y) {
     return this.panAt(x, y);
   }
