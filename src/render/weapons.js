@@ -601,7 +601,7 @@ const PMATS = {
 // Returns a mesh (or group) for a projectile of the given kind.
 export function makeProjectile(kind, owner) {
   if (owner === 'enemy') {
-    if (kind === 'fire') return part(new THREE.IcosahedronGeometry(0.15, 0), PMATS.fire);
+    if (kind === 'fire') return part(new THREE.IcosahedronGeometry(0.15, 2), PMATS.fire);
     return part(new THREE.DodecahedronGeometry(0.11), MATS.enemyAmmo);
   }
   switch (kind) {

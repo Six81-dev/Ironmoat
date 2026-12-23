@@ -296,6 +296,7 @@ function frame(now) {
     while (left > 1e-6 && game.phase !== PHASE.OVER) {
       const step = Math.min(STEP, left);
       game.update(step);
+      cinema.recorder.step(game, step);
       left -= step;
     }
   }
@@ -305,10 +306,10 @@ function frame(now) {
   ui.handleEvents(events, game);
   sound.handleEvents(events, game);
   input.refresh();
-  view.update(paused ? 0 : Math.min(dt, 0.1), input.state);
+  view.update(paused ? 0 : Math.min(dt, 0.1) * cinema.rate, input.state);
   ui.update(game, dt);
   sound.update(game, { playing: input.enabled && !paused });
-  if (game.phase === PHASE.OVER && !overShown) {
+  if (game.phase === PHASE.OVER && !overShown && !cinema.playing) {
     overShown = true;
     setTimeout(stageOver, 1500);
   }

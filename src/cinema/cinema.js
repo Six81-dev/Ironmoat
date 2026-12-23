@@ -1,5 +1,7 @@
 import { PHASE } from '../game.js';
 import { makeSight } from './sight.js';
+import { Recorder, standIn } from './recorder.js';
+import { replayFilm } from './replay.js';
 import { fleetFilm, bannersFilm, runLeft } from './shots.js';
 
 // Plays the short films in the gaps between phases. While one runs the game
@@ -19,7 +21,9 @@ export class Cinema {
     this.film = null;
     this.held = [];
     this.heldKeeps = new Set();
-    this.takes = 0;
+    this.takes = {}; // films shown before each phase, so angles vary
+    this.recorder = new Recorder(); // main.js feeds it each step of play
+    this.rate = 1; // how fast time runs in what is shown; below 1 is slow motion
   }
 
   get playing() {
@@ -30,7 +34,8 @@ export class Cinema {
     this.cancel();
     this.game = game;
     this.heldKeeps = new Set();
-    this.takes = 0;
+    this.takes = {};
+    this.recorder.clear();
   }
 
   // Looks through a frame's events for a phase that opens with a film. If
@@ -46,17 +51,30 @@ export class Cinema {
     const film = this.plan(events[i].phase);
     if (events[i].phase === PHASE.ARM) this.heldKeeps = new Set(this.game.heldKeeps().map((k) => k.id));
     if (!film) return events;
+    this.takes[events[i].phase] = (this.takes[events[i].phase] || 0) + 1;
     this.held = events.slice(i);
     this.start(film);
     return events.slice(0, i);
   }
 
+  // Whether this Siege's recording is still to be shown. It is used up once a
+  // later phase has had the chance.
+  takeRecording(phase) {
+    const rec = this.recorder;
+    if ((phase !== PHASE.MEND && phase !== PHASE.OVER) || rec.game !== this.game || rec.used) return null;
+    rec.used = true;
+    return rec;
+  }
+
   plan(phase) {
     const g = this.game;
+    const rec = this.takeRecording(phase);
     if (this.mode === 'off' || !g) return null;
     const view = this.view;
-    const o = { game: g, heightAt: view.heightAt, sight: makeSight(g, view.heightAt), take: this.takes, short: this.mode === 'short', wide: view.camera.aspect < 1 ? 1.3 : 1 };
+    const o = { game: g, heightAt: view.heightAt, sight: makeSight(g, view.heightAt), take: this.takes[phase] || 0, short: this.mode === 'short', wide: view.camera.aspect < 1 ? 1.3 : 1 };
     if (phase === PHASE.SIEGE) return fleetFilm(o);
+    // A stage won in its Siege ends on the replay; there is nothing to mend.
+    if (rec && (phase === PHASE.MEND || g.result === 'won')) return replayFilm({ ...o, rec, breach: phase === PHASE.MEND });
     if (phase === PHASE.ARM && g.lastMend) {
       const captured = g.heldKeeps().map((k) => k.id).filter((id) => !this.heldKeeps.has(id));
       return bannersFilm({ ...o, captured });
@@ -65,14 +83,14 @@ export class Cinema {
   }
 
   start(film) {
-    this.takes++;
     this.film = film;
     this.time = 0;
     this.index = -1;
     this.shotStart = 0;
     this.secs = film.shots.reduce((a, s) => a + s.secs, 0);
     this.view.beginFilm();
-    this.ui.beginFilm(film.kind, this.game);
+    this.shown = null;
+    this.ui.beginFilm(film.kind, this.game, film.shots[0].caption);
     this.sound.beginFilm(film.kind);
     this.pose();
   }
@@ -96,8 +114,10 @@ export class Cinema {
       this.index = i;
       // Weapons turn to the angles this shot asks for. Only the look changes:
       // a weapon faces wherever it last fired.
+      if (i > 0 && shot.caption) this.ui.filmCaption(shot.caption, this.game);
       if (shot.aims) for (const e of this.game.emplacements) e.facing = shot.aims.get(e.id) ?? e.facing;
     }
+    if (film.kind === 'replay') this.poseReplay(film.replay);
     view.poseFilm(shot.at(Math.min(1, (this.time - from) / shot.secs)));
     if (film.runs) {
       const left = runLeft(this.time / this.secs);
@@ -108,12 +128,44 @@ export class Cinema {
     this.ui.filmProgress(this.time / this.secs);
   }
 
+  // Shows the Siege as it was at this point of the replay, playing what
+  // happened since the last frame; after the replay, the game as it is now.
+  poseReplay(replay) {
+    const { view, time } = this;
+    if (!replay || time >= replay.until) {
+      if (this.shown !== 'now') {
+        // Shots still in the air would hang there.
+        view.showGame(standIn(this.game, { projectiles: [] }), true);
+        this.shown = 'now';
+      }
+      this.rate = 1;
+      return;
+    }
+    const { rec, clock } = replay;
+    const now = clock(time);
+    this.rate = Math.max(0.02, (clock(time + 0.02) - clock(time)) / 0.02);
+    view.showGame(rec.at(now), this.shown === null);
+    if (this.shown !== null) {
+      const past = rec.eventsBetween(this.shown, now);
+      view.handleEvents(past.map((x) => x.e));
+      this.sound.replay(past, replay.shot);
+    }
+    const slowAt = replay.hitAt - 0.9;
+    if (time >= slowAt && !this.slowed) {
+      this.slowed = true;
+      this.sound.slowMotion(replay.hitAt - time);
+    }
+    this.shown = now;
+  }
+
   skip() {
     if (this.film) this.time = this.secs;
   }
 
   end() {
     this.film = null;
+    this.rate = 1;
+    this.slowed = false;
     const events = this.held;
     this.held = [];
     this.view.endFilm();

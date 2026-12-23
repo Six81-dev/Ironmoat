@@ -50,6 +50,18 @@ export class SoundDirector {
     if (this.e.running) this.sfx.filmClose();
   }
 
+  // A replay: the shot being shown and what it did, without the rest of the
+  // battle. `past` is from Recorder.eventsBetween.
+  replay(past, shot) {
+    const heard = past.filter((x) => x.shot === shot).map((x) => x.e);
+    if (heard.length) this.handleEvents(heard);
+  }
+
+  // Time slows; the blow lands in `secs`.
+  slowMotion(secs) {
+    if (this.e.running) this.sfx.slowMotion(secs);
+  }
+
   at(x, y) {
     return this.panAt(x, y);
   }

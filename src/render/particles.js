@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { makeFbm } from './texgen.js';
+import { WATER_Y } from './terrain.js';
 
 // Billboard particles from a procedurally painted atlas, in two pools: one
 // alpha-blended (smoke, dust, spray) and one additive (fire, sparks, glows).
@@ -76,6 +77,7 @@ attribute vec4 iColor;
 attribute vec3 iData; // size, rotation, frame + 4 * flat
 varying vec2 vUv;
 varying vec4 vColor;
+varying float vRise; // height over the sea, in fade lengths
 void main() {
   float frame = mod(iData.z, 4.0);
   float flatOnGround = step(3.5, iData.z);
@@ -84,12 +86,19 @@ void main() {
   vec2 q = vec2(position.x * c - position.y * s, position.x * s + position.y * c) * iData.x;
   vUv = (uv + vec2(mod(frame, 2.0), floor(frame / 2.0))) * 0.5;
   vColor = iColor;
+  vRise = 1.0;
   vec4 mv;
   if (flatOnGround > 0.5) {
     mv = viewMatrix * vec4(iPos + vec3(q.x, 0.0, q.y), 1.0);
   } else {
     mv = viewMatrix * vec4(iPos, 1.0);
     mv.xy += q;
+    // Seen from low down, a puff standing in the sea would end in a hard line
+    // where the water cuts it, so it thins out just above. From high up it
+    // lies flatter than that and needs no help.
+    float low = smoothstep(0.75, 0.95, viewMatrix[1].y);
+    float y = iPos.y + dot(viewMatrix[1].xy, q);
+    vRise = mix(1.0, (y - SEA) / clamp(iData.x * 0.4, 0.05, 0.6), low);
   }
   gl_Position = projectionMatrix * mv;
 }
@@ -100,9 +109,10 @@ uniform sampler2D atlas;
 uniform float additive;
 varying vec2 vUv;
 varying vec4 vColor;
+varying float vRise;
 void main() {
   vec4 t = texture2D(atlas, vUv);
-  float a = t.a * vColor.a;
+  float a = t.a * vColor.a * smoothstep(0.0, 1.0, vRise);
   if (a < 0.003) discard;
   if (additive > 0.5) gl_FragColor = vec4(vColor.rgb * a, 1.0);
   else gl_FragColor = vec4(vColor.rgb * t.rgb * a, a);
@@ -126,6 +136,7 @@ class Pool {
     geo.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
+      defines: { SEA: WATER_Y.toFixed(3) },
       fragmentShader: FRAG,
       uniforms: { atlas: { value: atlas }, additive: { value: additive ? 1 : 0 } },
       transparent: true,
