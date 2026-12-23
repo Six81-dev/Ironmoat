@@ -5,9 +5,13 @@ import '@fontsource/inter/latin-600.css';
 import { Game, PHASE } from './game.js';
 import { WorldView } from './render/world.js';
 import { UI, eraTitle } from './ui.js';
+import { setBackdrop } from './art.js';
 import { Input } from './input.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
+import { coastFor, coastOffers } from './coasts.js';
+import { pickCoast } from './coastpick.js';
+import { EdgeArrows } from './edgearrows.js';
 import { TIERS, qualityId, setQuality } from './render/quality.js';
 import { isTouchDevice } from './touch.js';
 import { Vector3 } from 'three';
@@ -42,6 +46,9 @@ for (const [id, tier] of Object.entries(TIERS)) {
   qualityBox.appendChild(b);
 }
 const ui = new UI();
+ui.screenWay = (dx, dy) => view.screenWay(dx, dy);
+const edgeArrows = new EdgeArrows(document.getElementById('edge-arrows'));
+const toScreen = (x, y) => view.toScreen(x, y);
 
 // Sound: everything is synthesized (src/audio). The context starts on the
 // first tap or key press, as mobile browsers require.
@@ -178,7 +185,7 @@ window.addEventListener(
 let game;
 let overShown = false;
 // The run in progress: which stage, the score it began with, and retries left.
-const campaign = { stage: 1, startScore: 0, retries: CONFIG.campaign.retries, seed: 0 };
+const campaign = { stage: 1, startScore: 0, retries: CONFIG.campaign.retries, seed: 0, coast: 'shore' };
 
 // The painted loading screen in index.html: fade it once the title is up.
 function hideLoading() {
@@ -190,11 +197,12 @@ function hideLoading() {
 
 const randomSeed = () => (Math.random() * 2 ** 32) >>> 0;
 
-function startStage({ stage, score, retry = false, seed }) {
+function startStage({ stage, score, retry = false, seed, coast }) {
   campaign.stage = stage;
   campaign.startScore = score;
   campaign.seed = seed;
-  game = new Game({ seed, stage, score, retry, touch });
+  campaign.coast = coast;
+  game = new Game({ seed, stage, score, retry, touch, coast });
   overShown = false;
   paused = false;
   cinema.setGame(game);
@@ -204,7 +212,7 @@ function startStage({ stage, score, retry = false, seed }) {
   sound.setGame(game);
   if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound, cinema };
   input.enabled = true;
-  const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · choose your home keep`;
+  const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · ${coastFor(coast).name} · choose your home keep`;
   // The painting gives way to the coast itself, seen from the sea. A retry
   // goes straight back to work.
   if (!retry) cinema.arrive();
@@ -215,8 +223,23 @@ function startStage({ stage, score, retry = false, seed }) {
 
 function newCampaign(stage) {
   campaign.retries = CONFIG.campaign.retries;
-  const first = seedParam !== null && stage === 1 ? Number(seedParam) : randomSeed();
-  startStage({ stage, score: 0, seed: first });
+  const first = seedParam !== null && stage === 1 ? Number(seedParam) : null;
+  chooseCoast({ stage, score: 0, seed: first, onBack: toTitle });
+}
+
+// Lets the player pick the stage's coast, each on a map of its own. Where
+// only one is on offer the stage starts straight away.
+function chooseCoast({ stage, score, seed = null, onBack = null }) {
+  const options = coastOffers(stage).map((coast) => ({ coast, seed: seed ?? randomSeed() }));
+  const start = (o) => startStage({ stage, score, ...o });
+  if (options.length === 1) {
+    start(options[0]);
+    return;
+  }
+  const era = eraFor(stage);
+  document.getElementById('coast-sub').textContent = `${eraTitle(era)} · Stage ${stage} of ${STAGE_COUNT}`;
+  setBackdrop(document.getElementById('coast-screen'), `era${stage}`);
+  pickCoast({ stage, options, onPick: start, onBack });
 }
 
 function toTitle() {
@@ -239,7 +262,7 @@ function stageOver() {
         art: 'held',
         crest: 'victory',
         unlock: g.stage + 1,
-        primary: [`On to Era ${next.numeral}`, () => startStage({ stage: g.stage + 1, score: g.score, seed: randomSeed() })],
+        primary: [`On to Era ${next.numeral}`, () => chooseCoast({ stage: g.stage + 1, score: g.score })],
       });
     } else {
       ui.showOver(g, {
@@ -259,7 +282,7 @@ function stageOver() {
       sub: `No keep was enclosed at the end of Mend. Retry this stage with 4 ${g.era.plural.toLowerCase()} on the first Arm and faster-fading scorch (${campaign.retries} ${campaign.retries === 1 ? 'retry' : 'retries'} left).`,
       primary: ['Retry stage', () => {
         campaign.retries--;
-        startStage({ stage: g.stage, score: campaign.startScore, retry: true, seed: campaign.seed });
+        startStage({ stage: g.stage, score: campaign.startScore, retry: true, seed: campaign.seed, coast: campaign.coast });
       }],
       secondary: ['End campaign', () => {
         ui.showOver(g, { title: 'Campaign ended', sub: `You reached Era ${g.era.numeral}.`, art: 'ended', crest: 'fallen', primary: ['Play again', toTitle], record: 'lost' });
@@ -289,6 +312,8 @@ let last = performance.now();
 // gaps (a background tab) are dropped rather than played out at once.
 const STEP = 0.05;
 const MAX_FRAME = 0.25;
+const edgeArrowBox = document.getElementById('edge-arrows');
+const hudBottom = () => document.querySelector('.subbar').getBoundingClientRect().bottom;
 function frame(now) {
   view.adaptResolution((now - last) / 1000);
   const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
@@ -311,6 +336,10 @@ function frame(now) {
   input.refresh();
   view.update(paused ? 0 : Math.min(dt, 0.1) * cinema.rate, input.state);
   ui.update(game, dt);
+  // Ships show from the start of Arm, so the arrows do too.
+  const fighting = input.enabled && !cinema.playing && (game.phase === PHASE.ARM || game.phase === PHASE.SIEGE);
+  edgeArrowBox.classList.toggle('hidden', !fighting);
+  if (fighting) edgeArrows.update(game.ships.filter((s) => s.sinking === 0 && !s.leaving), toScreen, hudBottom());
   sound.update(game, { playing: input.enabled && !paused });
   if (game.phase === PHASE.OVER && !overShown && !cinema.playing) {
     overShown = true;

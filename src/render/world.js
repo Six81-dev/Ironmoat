@@ -418,6 +418,26 @@ export class WorldView {
     this.camera.updateMatrixWorld();
   }
 
+  // Where a map spot at sea level falls on the screen, in page pixels.
+  toScreen(x, y) {
+    const p = this.tmpV.set(x, 0, y).project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height, behind: p.z > 1 };
+  }
+
+  // Which way a map direction points on screen: 'left', 'right', 'up' or
+  // 'down', however the view is turned.
+  screenWay(dx, dy) {
+    const cam = this.camera.position;
+    const t = this.controls.target;
+    const len = Math.hypot(t.x - cam.x, t.z - cam.z) || 1;
+    const [fx, fz] = [(t.x - cam.x) / len, (t.z - cam.z) / len];
+    const ahead = dx * fx + dy * fz;
+    const right = dy * fx - dx * fz;
+    if (Math.abs(right) >= Math.abs(ahead)) return right > 0 ? 'right' : 'left';
+    return ahead > 0 ? 'up' : 'down';
+  }
+
   // Keyboard pan: moves the view `right` and `forward` tiles relative to
   // where the camera faces, scaled by zoom so a key press feels the same at
   // any distance.

@@ -382,3 +382,47 @@ body.touch #title-screen:not(.hidden) ~ .sound-btn, body.touch #over-screen:not(
 #hud, #toasts, .sound-btn { transition: opacity 0.3s; }
 body.film #hud, body.film #banner, body.film #toasts, body.film #tip, body.film .sound-btn { opacity: 0; pointer-events: none; }
 body.film .touch-buttons button { pointer-events: none; }
+
+/* ---- choosing the next coast --------------------------------------------- */
+.card.wide { max-width: 940px; }
+.card.wide h1 { font-size: clamp(22px, 5vmin, 40px); letter-spacing: 0.06em; }
+#coast-cards { display: flex; gap: 12px; justify-content: center; }
+#coast-cards .coast-card {
+  flex: 1 1 0; min-width: 0; max-width: 300px; margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 10px; text-align: left;
+  font-family: var(--sans); font-weight: 400; font-size: 13px; letter-spacing: 0.01em; color: var(--ink);
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--edge); box-shadow: none;
+}
+#coast-cards .coast-card:hover, #coast-cards .coast-card:focus-visible { border-color: var(--gold-hi); background: rgba(233, 196, 106, 0.12); outline: none; }
+.coast-card canvas { width: 100%; height: auto; aspect-ratio: 4 / 3; border-radius: 6px; display: block; }
+.coast-words { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.coast-words > b { font-family: var(--display); font-size: 18px; color: var(--gold-hi); }
+.coast-tags { display: flex; flex-wrap: wrap; gap: 3px 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.coast-tags i { font-style: normal; }
+.calm .coast-tags i { color: var(--green); }
+.hard .coast-tags i { color: var(--gold); }
+.brutal .coast-tags i { color: var(--red); }
+.coast-note { line-height: 1.4; color: var(--ink-dim); }
+@media (orientation: portrait) and (max-width: 700px) {
+  #coast-cards { flex-direction: column; }
+  #coast-cards .coast-card { flex: none; max-width: none; flex-direction: row; align-items: center; }
+  .coast-card canvas { width: 42%; flex: none; }
+}
+
+/* ---- arrows to ships out of view ------------------------------------------ */
+#edge-arrows { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+#edge-arrows > div { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%; background: var(--glass-flat); border: 1px solid var(--red); }
+#edge-arrows svg { width: 100%; height: 100%; fill: var(--red); overflow: visible; }
+#edge-arrows svg path { transform: translateX(13px) scale(0.6); transform-origin: 12px 12px; }
+#edge-arrows b { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+body.film #edge-arrows { display: none; }
+/* A phone on its side: everything has to fit in ~350 px. */
+@media (max-height: 500px) and (orientation: landscape) {
+  #coast-screen .card { padding: 12px 18px; }
+  #coast-screen .tag { margin-bottom: 8px; }
+  #coast-screen p.small { display: none; }
+  #coast-cards .coast-card { padding: 8px; gap: 6px; font-size: 12px; }
+  .coast-card canvas { width: auto; height: 30vh; align-self: center; }
+  .coast-words { gap: 2px; }
+  .coast-words > b { font-size: 15px; }
+  #coast-back { margin-top: 8px; padding: 6px 28px; font-size: 14px; }
+}

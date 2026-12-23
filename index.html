@@ -82,6 +82,7 @@
 
     <div id="banner" class="hidden"><img id="banner-art" class="hidden" alt="" /><div id="banner-title"></div><div id="banner-sub"></div></div>
     <div id="toasts"></div>
+    <div id="edge-arrows" class="hidden" aria-hidden="true"></div>
     <div id="tip" class="hidden" role="status"><img id="tip-img" alt="" /><p id="tip-text"></p></div>
 
     <!-- Films between phases: bars, caption, the round's score, and a cover
@@ -138,6 +139,16 @@
           <button id="over-secondary" class="secondary hidden"></button>
           <button id="restart-btn">Play again</button>
         </div>
+      </div>
+    </div>
+
+    <div id="coast-screen" class="overlay hidden">
+      <div class="card wide">
+        <h1>Choose your next coast</h1>
+        <p id="coast-sub" class="tag"></p>
+        <div id="coast-cards"></div>
+        <p class="small">Arrows show where ships come from. Tougher coasts multiply every point you earn there.</p>
+        <button id="coast-back" class="secondary hidden">Back</button>
       </div>
     </div>
 
