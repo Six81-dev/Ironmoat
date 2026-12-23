@@ -127,6 +127,26 @@ where and when to hit it.
 A boss must be sunk or outlasted: after three Sieges it sails home.
 Sinking it scores a bonus.
 
+### Special powers
+
+Every era also has a power (`src/powers.js`, shared numbers in `power` and each
+era's own in `eras[].power` in `src/config.js`). Ships your weapons sink fill
+its meter, bigger ones faster. When the button lights up during a Siege, press
+it (or F) and pick where the power lands. It can be used once per Siege, and a
+charge you don't use carries over.
+
+| Era | Power | What it does |
+| --- | --- | --- |
+| I | Flaming volley | Rains fire pots on a wide circle; ships caught in it burn |
+| II | Boulder storm | Huge stones whose waves throw ships back out to sea |
+| III | Chain shot | Every cannon fires at once; ships hit stop dead for a while |
+| IV | Creeping bombardment | A line of shells marches across the water |
+| V | Railway gun | One colossal shell, deadliest at its centre |
+| VI | Airstrike | Jets bomb a long strip of sea |
+
+The two strips run along the front unless you press and drag to turn them. A
+power never harms your own side, and does at most a quarter of a boss's health
+(`power.bossShare`).
 
 ## How a stage plays
 
@@ -218,6 +238,7 @@ as mobile browsers require, and pauses while the tab is hidden.
 | Left click | Choose keep, place weapon, fire, or drop stone |
 | Right click or R | Rotate stone piece |
 | Space | Drop stone piece |
+| F | Aim the special power; F or Esc again puts it away |
 | Enter | End Arm early |
 | Middle drag / wheel | Orbit / zoom the camera |
 | P or Esc | Pause |
@@ -233,6 +254,7 @@ as mobile browsers require, and pauses while the tab is hidden.
 | `src/enclosure.js` | The enclosure rule (flood fill) |
 | `src/pieces.js` | Stone piece shapes and rotation |
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
+| `src/bosses.js`, `src/powers.js` | Rules for the bosses and the special powers |
 | `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
 | `src/render/texgen.js` | Procedural PBR texture painting (no DOM, testable) |
@@ -246,6 +268,7 @@ as mobile browsers require, and pauses while the tab is hidden.
 | `src/render/particles.js` | Billboard particle pools and the procedural atlas |
 | `src/render/post.js` | Bloom, tone mapping, grade and vignette |
 | `src/render/weapons.js` | Era weapon and projectile models |
+| `src/render/powers.js` | Special power shots, jets and aim marks |
 | `src/render/fleet.js` | Era-styled enemy ships |
 | `src/render/world.js` | Three.js scene that mirrors the game state |
 | `src/render/effects.js` | Effects director: explosions, splashes, debris, trails |

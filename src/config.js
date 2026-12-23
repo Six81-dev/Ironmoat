@@ -133,6 +133,7 @@ export const CONFIG = {
       galleyChance: 0,
       armouredChance: 0,
       boss: { kind: 'ram', name: 'The Dragon', hits: 10, attack: 'Rams the shore and shakes your walls down', weak: 'Hit it while it is stuck on the beach', short: 'Stuck on the beach!', range: 16, shock: 9, breaks: 4, charge: 3.4, open: 4.5 },
+      power: { kind: 'volley', name: 'Flaming volley', does: 'A rain of fire pots sets ships alight', need: 10, radius: 4, shots: 14, gap: 0.11, flight: 1.5, splash: 1, damage: 0, burnTicks: 2, burnEvery: 1.4 },
       shipSpeed: 1,
       shipFire: 1,
       shotFlight: 1,
@@ -155,6 +156,7 @@ export const CONFIG = {
       galleyChance: 0,
       armouredChance: 0,
       boss: { kind: 'castle', name: 'The Floating Castle', hits: 12, attack: 'Hurls boulders that smash holes in your walls', weak: 'Aim for the tall tower at the stern', short: 'Aim for the stern tower', range: 19, shots: 2, gap: 0.7, rest: [6, 8] },
+      power: { kind: 'boulders', name: 'Boulder storm', does: 'Huge stones crash down and throw ships back out to sea', need: 12, radius: 3.5, shots: 6, gap: 0.4, flight: 1.9, splash: 1.3, damage: 2, wave: 5, shoveSecs: 1.6, shoveSpeed: 3 },
       shipSpeed: 1.05,
       shipFire: 0.95,
       shotFlight: 1,
@@ -177,6 +179,7 @@ export const CONFIG = {
       galleyChance: 0.15,
       armouredChance: 0,
       boss: { kind: 'broadside', name: 'The Man-of-War', hits: 14, attack: 'Turns side on and rakes a line of your walls', weak: 'Hit it while the gun ports are open', short: 'Gun ports open!', range: 18, shots: 6, gap: 0.14, aim: 2.6, rest: [5, 7], bonus: 3 },
+      power: { kind: 'chain', name: 'Chain shot', does: 'Every cannon fires at once and stops ships dead', radius: 4, shots: 10, gap: 0.04, flight: 0.9, splash: 1, damage: 1, haltSecs: 9 },
       shipSpeed: 1.1,
       shipFire: 0.9,
       shotFlight: 0.85,
@@ -198,6 +201,7 @@ export const CONFIG = {
       galleyChance: 0.25,
       armouredChance: 0.2,
       boss: { kind: 'bomb', name: 'The Bomb Ship', hits: 14, attack: 'Its shells set a wide patch of ground on fire', weak: 'Hit the mortar pit after it fires', short: 'Mortar pit open!', range: 18, shots: 2, gap: 0.8, scorch: true, open: 4 },
+      power: { kind: 'creeping', name: 'Creeping bombardment', does: 'A line of shells marches across the water', need: 19, length: 15, width: 3.4, shots: 9, gap: 0.3, flight: 1.6, splash: 1.5, damage: 2 },
       shipSpeed: 1.15,
       shipFire: 0.85,
       shotFlight: 0.8,
@@ -219,6 +223,7 @@ export const CONFIG = {
       galleyChance: 0.3,
       armouredChance: 0.45,
       boss: { kind: 'ironclad', name: 'The Ironclad', hits: 18, attack: 'Its barrage walks across the land to your keep', weak: 'Knock out its two gun turrets', short: 'Aim for the turrets', range: 26, shots: 5, gap: 0.32, walk: 8, turretHits: 4, bonus: 2 },
+      power: { kind: 'railway', name: 'Railway gun', does: 'One colossal shell from far inland', need: 21, radius: 4.5, core: 2.4, flight: 2.2, damage: 3, coreDamage: 6 },
       shipSpeed: 1.25,
       shipFire: 0.8,
       shotFlight: 0.65,
@@ -240,6 +245,7 @@ export const CONFIG = {
       galleyChance: 0.35,
       armouredChance: 0.6,
       boss: { kind: 'missiles', name: 'The Missile Warship', hits: 24, attack: 'Launches three missiles at once', weak: 'Hit it while the launch hatches are open', short: 'Launch hatches open!', range: 26, shots: 3, gap: 0.5, aim: 2.8, rest: [3.5, 5], bonus: 4 },
+      power: { kind: 'airstrike', name: 'Airstrike', does: 'Jets bomb a long strip of sea', need: 22, length: 16, width: 3.6, shots: 15, gap: 0.08, arrive: 1.4, flight: 0.7, height: 4.2, splash: 1.4, damage: 2 },
       shipSpeed: 1.35,
       shipFire: 0.75,
       shotFlight: 0.55,
@@ -317,6 +323,14 @@ export const CONFIG = {
     retryFirstArm: 4,
     retryScorchRounds: 2,
   },
+
+  // What the special powers share (see powers.js). The meter is full once
+  // ships worth `need` hits are sunk (an era can have its own `need`), and one
+  // power does at most `bossShare` of a boss's hits. Each era's own is in
+  // eras[].power: a `radius` for a circle or `length` and `width` for a strip,
+  // in tiles, with `shots` of `damage` each reaching `splash`, `gap` seconds
+  // apart. `on: false` leaves them out.
+  power: { on: true, need: 14, bossShare: 0.25 },
 
   // What the bosses share (see bosses.js). Each era's own is in eras[].boss:
   // `hits` to sink it, `attack`/`weak`/`short` say how it fights, `range` is how

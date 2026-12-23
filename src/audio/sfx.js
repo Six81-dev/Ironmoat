@@ -101,6 +101,79 @@ export class Sfx {
     tone(this.e, v, t, { type: 'square', f0: 180, f1: 120, dur: 0.05, peak: 0.08 });
   }
 
+  // ---- special powers ----------------------------------------------------
+
+  powerReady() {
+    this.fanfare([62, 69, 74, 78], 0.11, 0.5, 0.45);
+  }
+
+  // The power let go: what launches it and what is heard on the way down.
+  power(kind, pan = 0, spec = {}) {
+    const e = this.e;
+    const t = e.now + 0.01;
+    const secs = (spec.shots || 1) * (spec.gap || 0);
+    if (kind === 'chain') {
+      this.fire('cannon', pan, 1);
+      const v = this.out({ pan, gain: 0.9, verb: 0.6, life: 2 });
+      if (!v) return;
+      // The rest of the guns, ragged, and chains whirring away.
+      for (let i = 1; i < 6; i++) noise(e, v, t + i * 0.05, { type: 'lowpass', f0: 2200, f1: 140, dur: 0.9, peak: 0.6, buf: 'brown', rate: 1.5 });
+      for (let i = 0; i < 9; i++) noise(e, v, t + 0.1 + i * 0.07, { type: 'bandpass', f0: 1500 - i * 60, q: 5, a: 0.02, dur: 0.04, peak: 0.3 });
+      return;
+    }
+    if (kind === 'railway') {
+      const v = this.out({ pan: 0, gain: 1, verb: 0.8, life: 4 });
+      if (!v) return;
+      // A gun so far off it is mostly felt, then the shell passing over.
+      tone(e, v, t, { f0: 55, f1: 24, dur: 1.6, peak: 1.2 });
+      noise(e, v, t, { type: 'lowpass', f0: 700, f1: 70, dur: 2, peak: 1, buf: 'brown' });
+      noise(e, v, t + 0.5, { type: 'bandpass', f0: 1400, f1: 260, q: 1.4, a: 0.9, dur: 0.9, peak: 0.8 });
+      tone(e, v, t + 0.5, { f0: 900, f1: 240, a: 0.6, hold: 0.6, dur: 0.4, glide: 1.6, peak: 0.16 });
+      e.duckMusic(0.5, 1.2);
+      return;
+    }
+    if (kind === 'airstrike') {
+      const v = this.out({ pan: 0, gain: 1, verb: 0.4, life: 5 });
+      if (!v) return;
+      // Engines building to a scream overhead, then falling away.
+      const over = t + (spec.arrive || 1.4);
+      noise(e, v, t, { type: 'bandpass', f0: 500, f1: 2600, q: 0.8, a: over - t, dur: 0.4, peak: 0.9 });
+      noise(e, v, over, { type: 'bandpass', f0: 2600, f1: 320, q: 0.8, a: 0.05, dur: 2.6, peak: 1 });
+      noise(e, v, over, { type: 'lowpass', f0: 600, f1: 90, a: 0.05, dur: 3, peak: 0.9, buf: 'brown' });
+      tone(e, v, t, { type: 'sawtooth', f0: 210, f1: 320, a: over - t, dur: 0.5, peak: 0.1 });
+      e.duckMusic(0.35, 1.4);
+      return;
+    }
+    // Weapons working through their salvo from behind the walls.
+    const each = { volley: 'catapult', boulders: 'trebuchet', creeping: 'mortar' }[kind];
+    if (kind === 'volley') this.fireRoar(pan, 0.8, secs + 1);
+    this.fire(each, pan, 1);
+    const v = this.out({ pan, gain: 0.8, verb: 0.4, life: secs + 1.5 });
+    if (!v) return;
+    for (let at = 0.2; at < secs; at += Math.max(0.22, spec.gap)) {
+      tone(e, v, t + at, { f0: kind === 'creeping' ? 200 : 140, f1: 60, dur: 0.3, peak: 0.6 });
+      noise(e, v, t + at, { type: 'bandpass', f0: kind === 'creeping' ? 260 : 900, q: kind === 'creeping' ? 6 : 1.5, dur: 0.2, peak: 0.6 });
+    }
+  }
+
+  powerImpact(kind, water, pan, vol = 1) {
+    switch (kind) {
+      case 'firepot':
+        this.fireRoar(pan, 0.8 * vol, 1);
+        return this.throttle('pot', 0.12) || this.crunch(pan, vol * 0.5);
+      case 'boulder':
+        if (water) this.splash(pan, vol * 1.3, true);
+        return this.crunch(pan, vol, true);
+      case 'chain':
+        return this.throttle('chain', 0.08) || (water ? this.splash(pan, vol * 0.5) : this.crunch(pan, vol * 0.6));
+      case 'railway':
+        this.explosion(1, pan, vol * 1.3);
+        return this.splash(pan, vol, true);
+      default:
+        return this.throttle('bomb', 0.1) || this.explosion(kind === 'bomb' ? 0.8 : 0.7, pan, vol);
+    }
+  }
+
   // ---- impacts -----------------------------------------------------------
 
   // An explosion; size 0..1 scales body, length and sub-bass.

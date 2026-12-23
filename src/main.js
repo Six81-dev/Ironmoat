@@ -124,6 +124,9 @@ tapButton('piece-current', () => input.rotate());
 tapButton('touch-arm', () => {
   if (input.enabled && game.phase === PHASE.ARM && !game.warning) game.endArm();
 });
+tapButton('power-btn', () => {
+  if (!cinema.playing && !paused) input.togglePower();
+});
 tapButton('touch-pause', () => {
   if (input.enabled) togglePause();
 });
@@ -336,6 +339,7 @@ function frame(now) {
   sound.handleEvents(events, game);
   input.refresh();
   view.update(paused ? 0 : Math.min(dt, 0.1) * cinema.rate, input.state);
+  ui.aiming = input.aiming;
   ui.update(game, dt);
   // Ships show from the start of Arm, so the arrows do too.
   const fighting = input.enabled && !cinema.playing && (game.phase === PHASE.ARM || game.phase === PHASE.SIEGE);

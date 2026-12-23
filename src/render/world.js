@@ -16,6 +16,7 @@ import { makeWeapon, prewarmWeapon, makeProjectile } from './weapons.js';
 import { makeSapper, animateSapper } from './troops.js';
 import { makeShip, animateShip, prewarmFleet } from './fleet.js';
 import { makeBossShip, BossMarks, strikeMarks } from './bosses.js';
+import { Jets, PowerMark } from './powers.js';
 import { weakSpots } from '../bosses.js';
 import { Effects } from './effects.js';
 import { Environment } from './environment.js';
@@ -315,6 +316,7 @@ export class WorldView {
     }
     for (const m of this.projViews.values()) this.root.remove(m);
     this.projViews.clear();
+    this.jets.clear();
     this.effects.hideAll();
     this.water.calm();
     this.shake = 0;
@@ -591,6 +593,9 @@ export class WorldView {
     this.projViews = new Map();
     this.buildGhosts();
     this.bossMarks = new BossMarks(this.root);
+    this.powerMark = new PowerMark(this.root);
+    this.jets = new Jets(this.root);
+    this.strike = null; // the power now falling, to keep its mark up
   }
 
   // Lowest ground under a square footprint, so models never float.
@@ -735,6 +740,8 @@ export class WorldView {
     this.syncSappers(dt);
     this.syncProjectiles();
     this.syncBossMarks();
+    this.syncPower(ui);
+    this.jets.update(dt, this.effects);
     this.syncGhosts(ui);
     this.effects.update(dt);
     windTime.value = this.time;
@@ -926,6 +933,16 @@ export class WorldView {
       v.group.position.set(px, WATER_Y + 0.05 + bob - s.sinking * 0.45, pz);
       v.group.rotation.set(Math.sin(this.time * 1.6 + s.id) * 0.04 + s.sinking * 0.5, v.angle, Math.sin(this.time * 1.1 + s.id * 1.7) * 0.025 + s.sinking * 0.25);
       animateShip(v, this.time, s.id);
+      if (s.halted > 0 || v.torn) {
+        // Chain shot has brought the sails down; they are hauled up again.
+        v.torn = Math.max(0, Math.min(1, (v.torn || 0) + dt * (s.halted > 0 ? 3 : -0.7)));
+        for (const sail of v.sails) sail.scale.y = 1 - v.torn * 0.6;
+      }
+      if (s.burn && s.sinking === 0 && Math.random() < dt * 26) {
+        const d = (Math.random() - 0.5) * (SHIP_LEN[s.type] || 1.8) * 0.8;
+        fx.fire(px + s.hx * d, 0.35, pz + s.hy * d, { size: 0.4, life: 0.7, rise: 1.5, spread: 0.2, jitter: 0.2, intensity: 4 });
+        if (Math.random() < 0.3) fx.smoke(px, 0.8, pz, { size: 0.35, grow: 1.6, color: 0x24221f, alpha: 0.7, life: 2.6, rise: 1.2 });
+      }
       if (s.boss) {
         v.poseBoss(s, dt, this.time);
         this.bossSmoke(s, v, dt);
@@ -1001,6 +1018,18 @@ export class WorldView {
       v.group.rotation.z += 0.05;
       if (Math.random() < dt * 8) fx.smallSplash(s.x - s.hx * 1.2, s.y - s.hy * 1.2, 0.8);
     }
+  }
+
+  // The mark of the power being aimed, or of the one on its way down.
+  syncPower(ui) {
+    const g = this.game;
+    if (this.film || g.phase !== PHASE.SIEGE) {
+      this.strike = null;
+      this.powerMark.update(null, 0);
+      return;
+    }
+    if (this.strike && !g.projectiles.some((p) => p.power)) this.strike = null;
+    this.powerMark.update(ui?.powerAim || this.strike, this.time, { live: !ui?.powerAim });
   }
 
   // Marks the tiles a boss is about to hit, and its weak spot while it shows.
@@ -1093,7 +1122,7 @@ export class WorldView {
         m.userData.last = pos.clone();
       } else {
         const d = last.distanceTo(pos);
-        const step = p.kind === 'missile' ? 0.12 : 0.22;
+        const step = p.kind === 'missile' ? 0.12 : p.kind === 'railway' ? 0.5 : 0.22;
         const n = Math.min(8, Math.floor(d / step));
         if (n) {
           const dir = pos.clone().sub(last).divideScalar(d);
@@ -1148,6 +1177,7 @@ export class WorldView {
       this.emplGhost.position.set(x + 1, 0.25, y + 1);
       this.emplGhost.material.color.setHex(ui.emplValid ? 0x66ff88 : 0xff5544);
     } else if (g.phase === PHASE.SIEGE) {
+      if (ui.powerAim) return;
       const water = g.waterAt(ui.fx, ui.fy);
       this.reticle.visible = true;
       this.reticle.position.set(ui.fx, (water ? WATER_Y : 0) + 0.06, ui.fy);
@@ -1175,6 +1205,7 @@ export class WorldView {
           break;
         case 'impact':
           fx.impact(e, gy(e.x, e.y));
+          if (e.power) this.shake = Math.max(this.shake, { railway: 2, boulder: 0.8, creeper: 0.5, bomb: 0.5 }[e.kind] || 0.1);
           if (e.owner === 'player' && (e.kind === 'mortar' || e.kind === 'missile')) this.shake = Math.max(this.shake, 0.25);
           if (e.owner === 'enemy') this.shake = Math.max(this.shake, e.big ? 0.6 : 0.25);
           break;
@@ -1202,6 +1233,9 @@ export class WorldView {
           fx.muzzle(e.x + ax * reach, y, e.y + az * reach, ax, az, e.kind);
           break;
         }
+        case 'power':
+          this.letFly(e);
+          break;
         case 'scorched':
           fx.scorched(e.x, e.y, gy(e.x, e.y));
           break;
@@ -1255,6 +1289,38 @@ export class WorldView {
         default:
           break;
       }
+    }
+  }
+
+  // A power is let go: jets come in, or guns fire from behind the walls.
+  letFly(e) {
+    const fx = this.effects;
+    const g = this.game;
+    this.strike = e;
+    if (e.kind === 'airstrike') {
+      this.jets.fly(e, g.era.power);
+      return;
+    }
+    const home = g.keeps.find((k) => k.home) || g.keeps[0];
+    const [hx, hz] = [home.x + 1, home.y + 1];
+    const l = Math.hypot(e.x - hx, e.y - hz) || 1;
+    const [ax, az] = [(e.x - hx) / l, (e.y - hz) / l];
+    for (const id of e.guns) {
+      const v = this.emplViews.get(id);
+      if (!v) continue;
+      v.kick();
+      const p = v.group.position;
+      const d = Math.hypot(e.x - p.x, e.y - p.z) || 1;
+      fx.muzzle(p.x + (e.x - p.x) / d, 0.75, p.z + (e.y - p.z) / d, (e.x - p.x) / d, (e.y - p.z) / d, 'cannon');
+    }
+    if (e.kind === 'railway') {
+      fx.glow(hx - ax * 6, 2.5, hz - az * 6, 9, 0.4, 0xffd9a0, 7);
+      fx.smoke(hx - ax * 8, 2, hz - az * 8, { count: 14, size: 1.2, grow: 4, color: 0xb8b2a8, alpha: 0.7, life: 3.4, rise: 1.4, spread: 1.6, jitter: 1.5 });
+      this.shake = Math.max(this.shake, 1);
+    } else if (e.kind !== 'chain') {
+      fx.dust(hx, 0.3, hz, { count: 12, size: 0.6, speed: 2.4 });
+      if (e.kind === 'volley') fx.fire(hx, 1.6, hz, { count: 12, size: 0.45, spread: 0.9, intensity: 4 });
+      if (e.kind === 'creeping') fx.smoke(hx, 1.4, hz, { count: 8, size: 0.6, grow: 2.2, color: 0xb0aca4, life: 2.6, rise: 1.2, spread: 0.8 });
     }
   }
 }
