@@ -842,7 +842,29 @@ export class Game {
     if (n) this.emit('fleetWithdraws', { count: n });
   }
 
+  // The stage's fleet is done for: the quota is sunk, or the last wave has
+  // sailed and hardly anything is left of it.
+  fleetBeaten() {
+    const f = this.cfg.fleet;
+    return this.stageWon || (this.wavesSpawned >= f.waves && this.shipsAfloat() < f.winAfloatBelow);
+  }
+
+  // A standing keep that the walls enclose as they are right now (`held` is
+  // only judged at the end of Mend).
+  keepEnclosed() {
+    return this.keeps.some((k) => !k.ruined && this.keepTiles(k).every((i) => this.claimed[i]));
+  }
+
   endSiege() {
+    // Nothing left to repair for: the fleet is beaten and a keep still stands
+    // enclosed, so the stage is won without a last Mend. It is scored as one
+    // where no stone was needed, with the usual spare stones all unused.
+    if (this.fleetBeaten() && this.keepEnclosed()) {
+      this.stonesLeft = this.cfg.mend.spare;
+      this.stonesBonus = 0;
+      this.resolveMend();
+      return;
+    }
     this.projectiles = this.projectiles.filter((p) => p.owner === 'player');
     for (const sp of this.sappers) sp.digTarget = -1;
     if (!this.piece) this.piece = randomPiece(this.rng, this.cfg.pieces.weights);
@@ -1160,9 +1182,7 @@ export class Game {
 
     const f = this.cfg.fleet;
     this.withdrawFleet();
-    if (!this.stageWon && this.wavesSpawned >= f.waves && this.shipsAfloat() < f.winAfloatBelow) {
-      this.stageWon = true;
-    }
+    if (this.fleetBeaten()) this.stageWon = true;
     if (held.length === 0) {
       this.finish('lost');
     } else if (this.stageWon) {

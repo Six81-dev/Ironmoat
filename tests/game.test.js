@@ -154,7 +154,7 @@ describe('Game core loop', () => {
     expect(sink.ship).toBe(ship.type);
   });
 
-  it('wins after the Mend that follows reaching the quota', () => {
+  it('wins after the Mend that follows reaching the quota with a breach', () => {
     const g = new Game({ seed: 19, cfg: quietCfg() });
     startOnHome(g);
     g.endArm();
@@ -162,9 +162,48 @@ describe('Game core loop', () => {
     g.sinkShip(g.ships[0]);
     expect(g.stageWon).toBe(true);
     expect(g.phase).toBe(PHASE.SIEGE);
+    // A breach in the only ring: the player gets the Mend to close it.
+    const k = g.keeps[0];
+    const gap = g.idx(k.ring.x0 + 2, k.ring.y0);
+    g.breakWall(gap);
     g.endSiege();
+    expect(g.phase).toBe(PHASE.MEND);
+    g.setStructure(gap, S.WALL);
     g.resolveMend();
     expect(g.result).toBe('won');
+  });
+
+  it('wins without a last Mend when the fleet is beaten and a keep is enclosed', () => {
+    const beaten = {
+      'quota sunk': (g) => {
+        g.sunk = CONFIG.fleet.quota - 1;
+        g.sinkShip(g.ships[0]);
+      },
+      'last wave sailed and gone': (g) => {
+        g.wavesSpawned = CONFIG.fleet.waves;
+        g.ships = [];
+      },
+    };
+    for (const beat of Object.values(beaten)) {
+      const g = new Game({ seed: 19, cfg: quietCfg() });
+      startOnHome(g);
+      g.endArm();
+      beat(g);
+      g.drainEvents();
+      g.endSiege();
+      expect(g.result).toBe('won');
+      expect(g.drainEvents().some((e) => e.type === 'phase' && e.phase === PHASE.MEND)).toBe(false);
+      // The unused spare stones still score.
+      expect(g.lastMend.sparePts).toBe(CONFIG.mend.spare * CONFIG.score.spareStone);
+    }
+  });
+
+  it('still goes to Mend when ships remain, even with a keep enclosed', () => {
+    const g = new Game({ seed: 19, cfg: quietCfg() });
+    startOnHome(g);
+    g.endArm();
+    g.endSiege();
+    expect(g.phase).toBe(PHASE.MEND);
   });
 
   it('troop barges land sappers who walk toward keeps and are trapped by walls', () => {
