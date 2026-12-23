@@ -3,6 +3,7 @@ import { flightPoint } from '../render/flight.js';
 import { makeSight } from './sight.js';
 import { cut, ease, lerp, mix, unit, firstClear } from './shots.js';
 import { bestShot, worstBreach } from './recorder.js';
+import { sappersShot, victoryShot } from './moments.js';
 
 // The shot of the round: the best hit of the Siege from its recording. The
 // camera rides the shot out, cuts to the target as time slows, and stays
@@ -13,6 +14,7 @@ import { bestShot, worstBreach } from './recorder.js';
 const RIDE = 2; // film seconds on the shot's shoulder
 const SLOW = 1; // from the cut until it lands
 const BREACH = 2;
+const AGAIN = 3.4; // the flagship's end, seen once more from another side
 
 // A smooth clock through [film seconds, Siege seconds] points, never running
 // backwards (monotone cubic, Fritsch-Carlson).
@@ -36,15 +38,21 @@ export function makeClock(points) {
   };
 }
 
-// `breach: false` leaves out the walls, for a stage that is already won.
-export function replayFilm({ game, rec, heightAt, take = 0, short = false, wide = 1, breach: wantBreach = true }) {
+// `sappers` shows those ashore in place of the gap in the walls. `won` leaves
+// out both and ends on a victory lap.
+export function replayFilm({ game, rec, heightAt, take = 0, short = false, wide = 1, sappers = false, won = false }) {
   const hero = rec.frames.length ? bestShot(rec) : null;
-  const gap = wantBreach && !short ? worstBreach(rec, game) : null;
-  const breach = gap && breachShot({ game, heightAt, gap, take, wide });
-  if (!hero) return breach ? { kind: 'replay', shots: [breach], replay: null } : null;
+  const now = { game, sight: makeSight(game, heightAt), heightAt, take, short, wide };
+  const ashore = sappers && !won && !short && sappersShot(now);
+  const gap = !won && !short && !ashore ? worstBreach(rec, game) : null;
+  const breach = ashore || (gap && breachShot({ game, heightAt, gap, take, wide }));
+  // In a short film a win is worth more than the shot that won it.
+  if (won && (short || !hero)) return { kind: 'moment', shots: [victoryShot(now)], ...won };
+  if (!hero) return breach ? { kind: 'replay', shots: [breach], replay: [] } : null;
 
   const land = hero.land;
-  const total = short ? 2 : breach ? 5 : 5.6;
+  const boss = !short && hero.effects.some((e) => e.type === 'sink' && e.ship === 'flagship');
+  const total = short ? 2 : breach || won || boss ? 5 : 5.6;
   const cutAt = short ? 0 : RIDE;
   const hitAt = short ? 0.8 : RIDE + SLOW;
   const clock = makeClock(
@@ -57,8 +65,17 @@ export function replayFilm({ game, rec, heightAt, take = 0, short = false, wide 
   const shots = [];
   if (!short) shots.push({ ...rideShot(setup), secs: RIDE, caption });
   shots.push({ ...hitShot({ ...setup, from: cutAt, secs: total - cutAt }), secs: total - cutAt, caption });
+  const replay = [{ rec, clock, from: 0, until: total, hitAt, shot: hero.id }];
+  if (boss) {
+    const again = makeClock([[0, land - 0.2], [0.8, land], [1.6, land + 0.2], [AGAIN, land + 2.3]]);
+    shots.push({ ...hitShot({ ...setup, clock: again, from: 0, secs: AGAIN, second: true }), secs: AGAIN, caption });
+    replay.push({ rec, clock: (t) => again(t - total), from: total, until: total + AGAIN, hitAt: total + 0.8, shot: hero.id });
+  }
   if (breach) shots.push(breach);
-  return { kind: 'replay', shots, replay: { rec, clock, until: total, hitAt, shot: hero.id } };
+  if (!won) return { kind: 'replay', shots, replay };
+  const lap = shots.reduce((a, s) => a + s.secs, 0);
+  shots.push(victoryShot(now));
+  return { kind: 'replay', shots, replay, ...won, cues: won.cues?.map((c) => ({ ...c, at: lap })) };
 }
 
 // What the caption needs to know about the shot.
@@ -104,7 +121,7 @@ function rideShot({ rec, hero, heightAt, clock, take, sight }) {
 }
 
 // Low and side on to the target as the shot comes in, closing slowly.
-function hitShot({ rec, hero, heightAt, clock, take, wide, sight, from, secs }) {
+function hitShot({ rec, hero, heightAt, clock, take, wide, sight, from, secs, second = false }) {
   const p = hero.p;
   const [ux, uz] = unit(p.x1 - p.x0, p.y1 - p.y0);
   const ground = rec.at(hero.land);
@@ -114,7 +131,7 @@ function hitShot({ rec, hero, heightAt, clock, take, wide, sight, from, secs }) 
   const z = ship ? ship.y : p.y1;
   const y = ship ? WATER_Y : heightAt(x, z);
   const big = ship && ship.type === 'flagship' ? 1.45 : 1;
-  const flip = take % 2 ? -1 : 1;
+  const flip = (take % 2 ? -1 : 1) * (second ? -1 : 1);
   const others = ground.ships.filter((s) => s !== ship);
   // Other ships must not fill the lens or cross in front of the target.
   const openWater = (shot) => {
@@ -145,9 +162,9 @@ function hitShot({ rec, hero, heightAt, clock, take, wide, sight, from, secs }) 
   });
   const candidates = [];
   // Bearings from the line of flight: side on first, then further round.
-  const heights = ship ? [1, 1.7, 2.6] : [1.8, 2.6, 3.6];
+  const heights = second ? [2, 2.8, 3.8] : ship ? [1, 1.7, 2.6] : [1.8, 2.6, 3.6];
   for (const h of heights)
-    for (const turn of [1.35, 1.7, 1, 2.1, 2.6, 0.6])
+    for (const turn of second ? [2.5, 2, 0.8, 1.4] : [1.35, 1.7, 1, 2.1, 2.6, 0.6])
       for (const side of [flip, -flip])
         for (const reach of [5.4, 4.5]) candidates.push(() => ({ shot: make(turn * side, reach, h), subject: () => [x, y + 0.7, z], ok: openWater }));
   return firstClear(sight, candidates) || make(2.6 * flip, 6, 6);

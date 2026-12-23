@@ -214,7 +214,7 @@ function batteryShot({ game, sight, ships, secs, take }) {
 // ---- banners up --------------------------------------------------------------
 
 // Around a keep, rising to show the land it holds.
-function orbitShot({ sight, heightAt, keep, secs, take, wide }) {
+export function orbitShot({ sight, heightAt, keep, secs, take, wide }) {
   const x = keep.x + 1;
   const z = keep.y + 1;
   const g = heightAt(x, z);

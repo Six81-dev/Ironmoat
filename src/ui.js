@@ -268,7 +268,6 @@ export class UI {
         : [`${game.heldKeeps().length} of ${game.keeps.length} keeps held`, `Round ${game.round - 1} complete`];
     this.el.cineTitle.textContent = title;
     this.el.cineSub.textContent = sub;
-    if (caption) this.filmCaption(caption, game);
     const m = kind === 'banners' ? game.lastMend : null;
     if (m) {
       const lines = [['Keeps held', m.keepPts], ['Land', m.tilePts], ['Bonus plots', m.bonus], ['Spare stones', m.sparePts]].filter(([, v]) => v > 0);
@@ -293,6 +292,7 @@ export class UI {
       this.el.cineTally.append(row);
     }
     this.el.cineTally.classList.toggle('hidden', !m);
+    if (caption) this.filmCaption(caption, game);
     clearTimeout(this.cineHide);
     this.el.cine.classList.remove('hidden', 'out');
     void this.el.cine.offsetWidth;
@@ -306,7 +306,26 @@ export class UI {
     const round = `Round ${game.round}`;
     let title;
     let sub;
-    if (c.part === 'breach') {
+    if (c.part === 'arrival') {
+      title = `Era ${game.era.numeral} · ${game.era.age}`;
+      sub = `${game.keeps.length} keeps on this coast`;
+    } else if (c.part === 'walls') {
+      title = 'Your home keep';
+      sub = 'The walls go up';
+    } else if (c.part === 'sappers') {
+      title = 'Sappers ashore';
+      sub = `${round} · Wall them in or shell them`;
+    } else if (c.part === 'flagship') {
+      title = 'The flagship';
+      sub = `${game.cfg.ships.flagship.hits} hits to sink · Fires in volleys`;
+      this.el.cineTally.classList.add('hidden');
+    } else if (c.part === 'won') {
+      title = `Era ${game.era.numeral} held`;
+      sub = 'The fleet turns for home';
+    } else if (c.part === 'fallen') {
+      title = 'The keeps have fallen';
+      sub = `Era ${game.era.numeral} · Round ${game.round}`;
+    } else if (c.part === 'breach') {
       title = c.total === 1 ? 'A gap in the walls' : `${c.total} gaps in the walls`;
       sub = `${round} · Time to mend`;
     } else if (c.owner === 'enemy') {
@@ -343,7 +362,13 @@ export class UI {
     f.sum.textContent = `+${fmt(sum)}`;
   }
 
-  endFilm() {
+  endFilm(last = false) {
+    // Nothing said before a stage's last film still matters after it.
+    if (last) {
+      this.bannerTimer = 0;
+      this.el.banner.classList.remove('show');
+      this.el.banner.classList.add('fade');
+    }
     const kind = this.film?.kind;
     this.film = null;
     document.body.classList.remove('film');

@@ -144,7 +144,11 @@ before each Siege, the shot of the round is replayed before each Mend, and the
 keeps raise their banners, with the round's score, before each later Arm. The shots are worked out from where ships, weapons, walls
 and keeps really stand; candidates whose view is blocked are passed over. The
 simulation is held still while a film plays, then the countdown runs as the
-camera sweeps back. Any tap or key skips. **Cinematics** on the title and pause
+camera sweeps back. Any tap or key skips.
+Bigger moments have their own (`moments.js`): a flight in from the sea when an era
+begins, the walls rising round a new home keep, the first sappers ashore, the
+flagship arriving (and sinking, seen twice), a victory lap, and the fallen keep.
+**Cinematics** on the title and pause
 cards picks Full (5 to 7 s), Short (2 s) or Off; devices set to reduce motion start on
 Off. Medium and High quality add depth of field.
 

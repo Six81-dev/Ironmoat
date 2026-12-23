@@ -127,17 +127,18 @@ describe('replay film', () => {
         const secs = film.shots.reduce((a, s) => a + s.secs, 0);
         expect(secs).toBeLessThanOrEqual(short ? 2.001 : 7.001);
         const { replay } = film;
-        if (replay) {
-          replays++;
-          if (rec.shots.get(replay.shot).p.owner === 'enemy') enemy++;
-          expect(replay.clock(replay.hitAt)).toBeCloseTo(rec.shots.get(replay.shot).land);
+        if (replay) replays++;
+        for (const part of replay || []) {
+          if (rec.shots.get(part.shot).p.owner === 'enemy') enemy++;
+          expect(part.clock(part.hitAt)).toBeCloseTo(rec.shots.get(part.shot).land);
         }
         let from = 0;
         for (const shot of film.shots) {
           for (const k of every(1)) {
             const c = shot.at(k);
             expect([...c.pos, ...c.target, c.fov, c.focus].every(Number.isFinite)).toBe(true);
-            const now = replay && from < replay.until - 1e-6 ? rec.at(replay.clock(from + k * shot.secs)) : game;
+            const part = replay?.find((r) => from < r.until - 1e-6);
+            const now = part ? rec.at(part.clock(from + k * shot.secs)) : game;
             expect(makeSight(now, heightAt).room(c.pos, 0.15)).toBe(true);
           }
           from += shot.secs;
@@ -168,7 +169,7 @@ describe('replay film', () => {
     const snap = () => JSON.stringify([s.game.ships, s.game.score, s.game.phaseTime, [...s.game.structures]]);
     const before = snap();
     expect(cinema.intercept([{ type: 'phase', phase: PHASE.MEND }])).toEqual([]);
-    const { hitAt, shot } = cinema.film.replay;
+    const { hitAt, shot } = cinema.film.replay[0];
     let slowest = 1;
     while (cinema.playing) {
       cinema.update(0.05);
@@ -180,16 +181,39 @@ describe('replay film', () => {
     expect(seen.some((e) => e.type === 'sink')).toBe(true);
     expect(snap()).toBe(before);
     s.game.result = 'won';
-    expect(cinema.intercept([{ type: 'phase', phase: PHASE.OVER }])).toHaveLength(1);
+    cinema.intercept([{ type: 'phase', phase: PHASE.OVER }]);
+    expect(cinema.film.shots.map((x) => x.caption.part)).toEqual(['won']);
   });
 
-  it('ends a stage won in its Siege on the winning shot', () => {
+  it('shows the flagship going down twice, from two sides', () => {
+    const s = siege(4, 1);
+    const hero = bestShot(s.rec);
+    hero.effects.find((e) => e.type === 'sink').ship = 'flagship';
+    const film = replayFilm(s);
+    expect(film.replay).toHaveLength(2);
+    const angle = (shot) => {
+      const c = shot.at(0.5);
+      return Math.atan2(c.pos[2] - c.target[2], c.pos[0] - c.target[0]);
+    };
+    expect(Math.abs(Math.sin((angle(film.shots[1]) - angle(film.shots[2])) / 2))).toBeGreaterThan(0.2);
+    const { cinema, seen } = cinemaFor(s);
+    cinema.intercept([{ type: 'phase', phase: PHASE.MEND }]);
+    while (cinema.playing) cinema.update(0.05);
+    expect(seen.filter((e) => e.type === 'impact' && e.shot === hero.id)).toHaveLength(2);
+  });
+
+  it('ends a stage won in its Siege on the winning shot and a victory lap', () => {
     const s = siege(4, 1);
     const { cinema } = cinemaFor(s);
+    const heard = [];
+    cinema.sound.handleEvents = (e) => heard.push(...e.map((x) => x.type));
     s.game.result = 'won';
-    cinema.intercept([{ type: 'phase', phase: PHASE.OVER }, { type: 'gameOver' }]);
-    expect(cinema.film.shots.every((x) => x.caption.part === 'shot')).toBe(true);
+    cinema.intercept([{ type: 'phase', phase: PHASE.OVER }, { type: 'gameOver' }, { type: 'after' }]);
+    expect(cinema.film.shots.map((x) => x.caption.part)).toEqual(['shot', 'shot', 'won']);
+    cinema.update(1);
+    expect(heard).toEqual([]);
     cinema.skip();
-    expect(cinema.update(0.05).map((e) => e.type)).toEqual(['phase', 'gameOver']);
+    expect(cinema.update(0.05).map((e) => e.type)).toEqual(['after']);
+    expect(heard).toEqual(['phase', 'gameOver']);
   });
 });
