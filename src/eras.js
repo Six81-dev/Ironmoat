@@ -28,7 +28,7 @@ export function stageConfig(base = CONFIG, stage = 1, { retry = false, touch = f
   cfg.touchPlay = touch;
 
   const f = cfg.fleet;
-  f.quota = base.fleet.quota + base.campaign.quotaStep * n + (shape.extraQuota ?? 0);
+  f.quota = base.fleet.quota + base.campaign.quotaStep * n - (era.quotaCut ?? 0) + (shape.extraQuota ?? 0);
   f.waves = base.fleet.waves + era.extraWaves;
   f.firstWave = base.fleet.firstWave + era.extraShips;
   f.waveMin = base.fleet.waveMin + era.extraShips;
@@ -36,7 +36,8 @@ export function stageConfig(base = CONFIG, stage = 1, { retry = false, touch = f
   f.bargeChance = Math.min(0.6, base.fleet.bargeChance * era.bargeScale * (shape.bargeScale ?? 1));
   f.galleyChance = era.galleyChance;
   f.armouredChance = era.armouredChance;
-  f.flagship = era.flagship;
+  f.flagship = !!(base.fleet.bosses && era.boss);
+  if (era.boss) cfg.ships.flagship.hits = era.boss.hits;
 
   const fire = era.shipFire * (shape.shipFire ?? 1);
   for (const spec of Object.values(cfg.ships)) {

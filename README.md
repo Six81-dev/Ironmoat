@@ -78,8 +78,7 @@ shape sets the difficulty and multiplies the points earned there: open shore
 where ships also come round the flanks. The last stage is always an island
 attacked from the top and bottom: broad (Hard, x1.25) or narrow (Brutal, x1.5).
 See `coasts` in `src/config.js`.
-Sink the stage's quota of ships
-(10, then 4 more per stage) to clear it, unlock the next era and carry your
+Sink the stage's quota of ships and see off its boss to clear it, unlock the next era and carry your
 score forward. Unlocked eras are remembered in the browser, and the title screen
 lets you start a new campaign from any unlocked era. A lost stage can be retried
 (3 retries per campaign) with 4 weapons on the first Arm and scorch that fades
@@ -106,7 +105,27 @@ and fewer keeps (6 down to 4).
 | Troop barge | 3 | Lands sappers on diagonal shore | Era I |
 | Fire galley | 5 | Shots leave scorch: no building for 3 rounds | Era III |
 | Armoured variants | +1 | Same roles, tougher (iron plating) | Era IV |
-| Flagship | 12 | Fires 3-shot volleys; sails with the second wave | Era VI |
+| Boss | 10 to 24 | One per era, see below | Era I |
+
+### Bosses
+
+Each era's fleet is led by a boss (`src/bosses.js`, numbers in `boss` and
+`eras[].boss` in `src/config.js`). It sails in once half the quota is sunk, or
+in the last wave but one if that comes first. The ground it is about to hit is
+marked for about two seconds, turning red as the blow lands. Gold rings show
+where and when to hit it.
+
+| Era | Boss | Attack | How to hurt it most |
+| --- | --- | --- | --- |
+| I | The Dragon | Rams the beach, shaking down walls nearby | Double damage while it is stuck there |
+| II | The Floating Castle | Hurls stones that break 2 x 2 patches | Double damage on its stern tower |
+| III | The Man-of-War | Fires a broadside along a stretch of wall | A hit while its gun ports are open calls off the attack and stuns it |
+| IV | The Bomb Ship | Drops fire on the land and weapons inside the walls | Double damage just after it fires |
+| V | The Ironclad | Walks a barrage across the land to your keep | Its two turrets; each one knocked out halves the barrage |
+| VI | The Missile Warship | Launches missiles at walls and weapons | A hit while its hatches are open calls off the attack and stuns it |
+
+A boss must be sunk or outlasted: after three Sieges it sails home.
+Sinking it scores a bonus.
 
 
 ## How a stage plays
@@ -124,7 +143,7 @@ At the end of Mend the game checks which land is enclosed (4-way flood fill
 from the map edge and the sea, so a diagonal gap is a breach). Weapons outside
 your walls are lost and sappers walled in are destroyed.
 
-- **Win:** sink the stage's quota. If a keep is enclosed when that Siege
+- **Win:** sink the stage's quota, and sink or outlast its boss. If a keep is enclosed when that Siege
   ends, the stage is won on the spot; otherwise the following Mend decides it.
 - **Lose:** no keep enclosed at the end of a Mend.
 
@@ -136,6 +155,7 @@ can wreck a keep they reach. Shoot them, or wall them in.
 | Event | Points |
 | --- | --- |
 | Sink a ship | 100 x its hits to sink |
+| Sink a boss | 2,000 x stage number, on top |
 | Kill a sapper | 50 |
 | Each keep held at end of Mend | 500 (home keep 1,000) |
 | Each claimed tile at end of Mend | 5 |

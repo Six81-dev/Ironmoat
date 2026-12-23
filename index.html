@@ -53,6 +53,11 @@
         <div id="phase-hint"></div>
         <div id="stat-extra"></div>
       </div>
+      <div id="boss-bar" class="hidden panel">
+        <div class="boss-row"><b id="boss-name"></b><span id="boss-hits"></span></div>
+        <div class="boss-track"><div id="boss-fill"></div></div>
+        <div id="boss-note"></div>
+      </div>
       <div id="pieces" class="hidden">
         <div><span id="stones-label">Stone</span><canvas id="piece-current" width="120" height="120"></canvas></div>
         <div><span>Next</span><canvas id="piece-next" width="120" height="120"></canvas></div>
@@ -109,7 +114,7 @@
           <li><b>Mend:</b> lay stone pieces to close breaches. Stones are limited (spares score a bonus), and stone that walls in nothing crumbles. Only fully walled keeps count.</li>
         </ol>
         <p class="small touch-only portrait-only">Tip: turn your phone sideways for a bigger view.</p>
-        <p class="small">Six stages, one per era. Sink each stage's quota of ships to advance and unlock the next era's weapon. If no keep is enclosed when Mend ends, the stage is lost; you have 3 retries per campaign.</p>
+        <p class="small">Six stages, one per era. Sink each stage's quota of ships and see off its boss to advance and unlock the next era's weapon. If no keep is enclosed when Mend ends, the stage is lost; you have 3 retries per campaign.</p>
         <h3>Starting era</h3>
         <div id="era-select" class="era-select"></div>
         <p id="era-detail" class="small era-detail"></p>

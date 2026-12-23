@@ -132,7 +132,7 @@ export const CONFIG = {
       bargeScale: 1,
       galleyChance: 0,
       armouredChance: 0,
-      flagship: false,
+      boss: { kind: 'ram', name: 'The Dragon', hits: 10, attack: 'Rams the shore and shakes your walls down', weak: 'Hit it while it is stuck on the beach', short: 'Stuck on the beach!', range: 16, shock: 9, breaks: 4, charge: 3.4, open: 4.5 },
       shipSpeed: 1,
       shipFire: 1,
       shotFlight: 1,
@@ -145,6 +145,7 @@ export const CONFIG = {
       weapon: 'Trebuchet',
       plural: 'Trebuchets',
       extraWaves: 0,
+      quotaCut: 2, // the boss is work enough
       extraShips: 0,
       mendCut: 1,
       keepCount: 6,
@@ -153,7 +154,7 @@ export const CONFIG = {
       bargeScale: 1.15,
       galleyChance: 0,
       armouredChance: 0,
-      flagship: false,
+      boss: { kind: 'castle', name: 'The Floating Castle', hits: 12, attack: 'Hurls boulders that smash holes in your walls', weak: 'Aim for the tall tower at the stern', short: 'Aim for the stern tower', range: 19, shots: 2, gap: 0.7, rest: [6, 8] },
       shipSpeed: 1.05,
       shipFire: 0.95,
       shotFlight: 1,
@@ -166,6 +167,7 @@ export const CONFIG = {
       weapon: 'Cannon',
       plural: 'Cannons',
       extraWaves: 1,
+      quotaCut: 2, // the boss is work enough
       extraShips: 1,
       mendCut: 1,
       keepCount: 5,
@@ -174,7 +176,7 @@ export const CONFIG = {
       bargeScale: 1.1,
       galleyChance: 0.15,
       armouredChance: 0,
-      flagship: false,
+      boss: { kind: 'broadside', name: 'The Man-of-War', hits: 14, attack: 'Turns side on and rakes a line of your walls', weak: 'Hit it while the gun ports are open', short: 'Gun ports open!', range: 18, shots: 6, gap: 0.14, aim: 2.6, rest: [5, 7], bonus: 3 },
       shipSpeed: 1.1,
       shipFire: 0.9,
       shotFlight: 0.85,
@@ -195,7 +197,7 @@ export const CONFIG = {
       bargeScale: 1.1,
       galleyChance: 0.25,
       armouredChance: 0.2,
-      flagship: false,
+      boss: { kind: 'bomb', name: 'The Bomb Ship', hits: 14, attack: 'Its shells set a wide patch of ground on fire', weak: 'Hit the mortar pit after it fires', short: 'Mortar pit open!', range: 18, shots: 2, gap: 0.8, scorch: true, open: 4 },
       shipSpeed: 1.15,
       shipFire: 0.85,
       shotFlight: 0.8,
@@ -216,7 +218,7 @@ export const CONFIG = {
       bargeScale: 1.2,
       galleyChance: 0.3,
       armouredChance: 0.45,
-      flagship: false,
+      boss: { kind: 'ironclad', name: 'The Ironclad', hits: 18, attack: 'Its barrage walks across the land to your keep', weak: 'Knock out its two gun turrets', short: 'Aim for the turrets', range: 26, shots: 5, gap: 0.32, walk: 8, turretHits: 4, bonus: 2 },
       shipSpeed: 1.25,
       shipFire: 0.8,
       shotFlight: 0.65,
@@ -237,7 +239,7 @@ export const CONFIG = {
       bargeScale: 1.2,
       galleyChance: 0.35,
       armouredChance: 0.6,
-      flagship: true,
+      boss: { kind: 'missiles', name: 'The Missile Warship', hits: 24, attack: 'Launches three missiles at once', weak: 'Hit it while the launch hatches are open', short: 'Launch hatches open!', range: 26, shots: 3, gap: 0.5, aim: 2.8, rest: [3.5, 5], bonus: 4 },
       shipSpeed: 1.35,
       shipFire: 0.75,
       shotFlight: 0.55,
@@ -316,7 +318,19 @@ export const CONFIG = {
     retryScorchRounds: 2,
   },
 
+  // What the bosses share (see bosses.js). Each era's own is in eras[].boss:
+  // `hits` to sink it, `attack`/`weak`/`short` say how it fights, `range` is how
+  // far its attack carries, `shots` and `gap` its shells and the seconds
+  // between them, `aim` the seconds of warning before it strikes, `open` the
+  // pause after, and `bonus` the extra damage a weak spot takes. The boss
+  // sails once `arrives` of the quota is sunk, or with the second-to-last
+  // wave, and goes home after `outlast` Sieges. `escort` caps the ships in a
+  // wave once only the boss is left to beat, and it sails in place of
+  // `replaces` ordinary ships. Times are in seconds.
+  boss: { arrives: 0.5, outlast: 3, escort: 3, replaces: 2, firstAttack: [2.5, 4], rest: [1.5, 3], patience: 4, aim: 2.2, open: 1.5, stun: 3, minFlight: 0.9 },
+
   fleet: {
+    bosses: true, // false leaves them all in port
     maxShips: 16,
     waves: 4,
     firstWave: 6,
@@ -335,7 +349,7 @@ export const CONFIG = {
     skiff: { hits: 2, speed: 0.85, fireMin: 5, fireMax: 8, range: 13, firstShot: [2, 6] },
     barge: { hits: 3, speed: 0.7, sappers: 3 },
     galley: { hits: 5, speed: 0.6, fireMin: 6, fireMax: 9, range: 14, firstShot: [3, 7], scorch: true },
-    flagship: { hits: 12, speed: 0.45, fireMin: 5, fireMax: 7, range: 18, firstShot: [2, 4], volley: 3 },
+    flagship: { hits: 12, speed: 0.95, range: 18 }, // the boss; its hits come from eras[].boss
   },
 
   // Fire-galley hits burn tiles. Scorch blocks building and fades after this many rounds.
@@ -367,6 +381,7 @@ export const CONFIG = {
     bonus: 2000,
     spareStone: 100,
     stageClear: 5000,
+    boss: 2000, // times the stage number, on top of its hits
   },
 
 };

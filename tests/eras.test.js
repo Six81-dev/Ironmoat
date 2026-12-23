@@ -14,6 +14,7 @@ const quietCfg = () => {
     }
   }
   cfg.fleet.bargeChance = 0;
+  cfg.fleet.bosses = false; // bosses have their own tests
   cfg.timers.warning = 0; // skip the heads-up pause between phases
   return cfg;
 };
@@ -240,40 +241,6 @@ describe('Era fleets', () => {
       expect(s.armoured).toBe(true);
       expect(s.maxHits).toBe(CONFIG.ships[s.type].hits + 1);
     }
-  });
-
-  it('the flagship sails with the second wave of the final era only', () => {
-    const g = new Game({ seed: 44, cfg: quietCfg(), stage: 6 });
-    g.spawnWave();
-    expect(g.ships.some((s) => s.type === 'flagship')).toBe(false);
-    g.spawnWave();
-    const flag = g.ships.filter((s) => s.type === 'flagship');
-    expect(flag.length).toBe(1);
-    expect(flag[0].maxHits).toBe(CONFIG.ships.flagship.hits);
-    g.spawnWave();
-    expect(g.ships.filter((s) => s.type === 'flagship').length).toBe(1);
-    const g5 = new Game({ seed: 44, cfg: quietCfg(), stage: 5 });
-    g5.spawnWave();
-    g5.spawnWave();
-    expect(g5.ships.some((s) => s.type === 'flagship')).toBe(false);
-  });
-
-  it('the flagship fires a three-shot volley', () => {
-    const cfg = quietCfg();
-    cfg.ships.flagship.fireMin = 0.01;
-    cfg.ships.flagship.fireMax = 0.01;
-    const g = new Game({ seed: 45, cfg, stage: 6 });
-    startOnHome(g);
-    g.endArm();
-    g.spawnWave();
-    const flag = g.ships.find((s) => s.type === 'flagship');
-    expect(flag).toBeTruthy();
-    flag.x = g.keeps[0].x + 1;
-    flag.y = Math.max(0.6, g.keeps[0].ring.y0 - 6);
-    flag.fireTimer = 0.001;
-    g.ships = [flag];
-    g.updateShips(0.01);
-    expect(g.projectiles.filter((p) => p.owner === 'enemy').length).toBe(3);
   });
 });
 

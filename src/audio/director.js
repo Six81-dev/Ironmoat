@@ -101,6 +101,7 @@ export class SoundDirector {
           break;
         case 'impact':
           if (ev.owner === 'player') s.impact(ev.kind, ev.water, p.pan, p.vol);
+          else if (ev.big && game.stage >= 3) s.explosion(0.8, p.pan, p.vol);
           else s.enemyImpact(era, ev.water, false, p.pan, p.vol * 0.85);
           break;
         case 'shipHit':
@@ -135,6 +136,20 @@ export class SoundDirector {
           break;
         case 'wave':
           s.wave(era);
+          break;
+        case 'bossAim':
+          s.bossAim(ev.kind, p.pan);
+          break;
+        case 'bossRam':
+          s.crunch(p.pan, 1, true);
+          s.wallBroken(p.pan, 1);
+          break;
+        case 'bossWeak':
+          s.emplHit(p.pan, 1);
+          break;
+        case 'bossTurret':
+        case 'bossStunned':
+          s.explosion(1, p.pan, p.vol);
           break;
         case 'flagship':
           if (!this.music.rec.sting('sting-flagship', { duck: true })) s.flagship();

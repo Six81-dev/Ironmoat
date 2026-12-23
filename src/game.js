@@ -6,6 +6,7 @@ import { computeClaim } from './enclosure.js';
 import { randomPiece, rotateCells } from './pieces.js';
 import { T, S, DIR4 } from './grid.js';
 import { stageConfig } from './eras.js';
+import { makeBoss, readyBoss, updateBoss, hitBoss, hullDistance, canFloat, findBoss } from './bosses.js';
 
 export const PHASE = {
   MUSTER: 'muster',
@@ -90,6 +91,7 @@ export class Game {
     this.score = score;
     this.startScore = score;
     this.flagshipSpawned = false;
+    this.bossFate = null; // 'sunk' or 'escaped' once the boss is dealt with
     this.sunk = 0;
     this.sappersKilled = 0;
     this.wavesSpawned = 0;
@@ -349,7 +351,7 @@ export class Game {
     let bestD = r;
     for (const s of this.ships) {
       if (s.sinking > 0) continue;
-      const d = Math.hypot(s.x - fx, s.y - fy);
+      const d = hullDistance(s, fx, fy);
       if (d <= bestD) {
         best = s;
         bestD = d;
@@ -443,20 +445,22 @@ export class Game {
 
   spawnWave() {
     const f = this.cfg.fleet;
-    const want = this.wavesSpawned === 0 ? f.firstWave : this.rng.int(f.waveMin, f.waveMax);
+    let want = this.wavesSpawned === 0 ? f.firstWave : this.rng.int(f.waveMin, f.waveMax);
     let room = Math.max(0, f.maxShips - this.shipsAfloat());
     let count = 0;
-    // The flagship sails with the second wave of the final era.
-    if (f.flagship && !this.flagshipSpawned && this.wavesSpawned >= 1 && room > 0) {
-      if (this.spawnShip('flagship')) {
+    const sides = waveSides(this.coast.sides, this.wavesSpawned + 1, this.firstFlank);
+    if (this.bossDue()) {
+      const s = this.spawnShip('flagship', sides[sides.length - 1]) || this.spawnShip('flagship');
+      if (s) {
         this.flagshipSpawned = true;
-        this.emit('flagship', {});
+        this.emit('flagship', { id: s.id });
         room--;
         count++;
+        want -= this.cfg.boss.replaces;
       }
     }
-    const n = Math.min(want, room);
-    const sides = waveSides(this.coast.sides, this.wavesSpawned + 1, this.firstFlank);
+    const quotaMet = this.sunk >= f.quota;
+    const n = Math.max(0, Math.min(quotaMet ? Math.min(want, this.cfg.boss.escort) : want, room));
     const came = new Set();
     for (let k = 0; k < n; k++) {
       const s = this.spawnShip(this.pickShipType(), sides[k % sides.length]);
@@ -470,7 +474,29 @@ export class Game {
     this.emit('wave', { n: this.wavesSpawned, count });
   }
 
+  // The boss sails once part of the quota is sunk, and no later than the
+  // second-to-last wave. It never comes with the first.
+  bossDue() {
+    const f = this.cfg.fleet;
+    if (!f.flagship || this.flagshipSpawned || this.wavesSpawned < 1) return false;
+    return this.sunk >= f.quota * this.cfg.boss.arrives || this.wavesSpawned + 1 >= f.waves - 1;
+  }
+
+  // Sunk, or gone home. True as well where no boss is coming.
+  bossDone() {
+    const f = this.cfg.fleet;
+    return !f.flagship || this.bossFate !== null || (!this.flagshipSpawned && this.wavesSpawned >= f.waves);
+  }
+
+  get boss() {
+    return findBoss(this);
+  }
+
   armShip(s) {
+    if (s.boss) {
+      readyBoss(this, s);
+      return;
+    }
     const spec = this.cfg.ships[s.type];
     if (spec.firstShot) s.fireTimer = this.rng.range(spec.firstShot[0], spec.firstShot[1]);
   }
@@ -502,6 +528,7 @@ export class Game {
       const [x, y] = this.spawnSpot(side);
       if (this.terrainAt(Math.floor(x), Math.floor(y)) !== T.WATER) continue;
       if (this.ships.some((s) => Math.hypot(s.x - x, s.y - y) < 1.8)) continue;
+      if (type === 'flagship' && !canFloat(this, x, y)) continue;
       const [hx, hy] = SIDES[side].in;
       const ship = {
         id: this.nextId++,
@@ -523,6 +550,7 @@ export class Game {
         landed: false,
         target: type === 'barge' ? this.pickLanding(side, x, y) : null,
       };
+      if (type === 'flagship') ship.boss = makeBoss(this.era.boss);
       if (this.phase === PHASE.SIEGE) this.armShip(ship);
       this.ships.push(ship);
       return ship;
@@ -541,8 +569,8 @@ export class Game {
     if (!this.waterAt(nx, ny) || !this.waterAt(nx + s.hx * 0.75, ny + s.hy * 0.75)) return false;
     for (const o of this.ships) {
       if (o === s) continue;
-      const dNew = Math.hypot(o.x - nx, o.y - ny);
-      if (dNew < 1.5 && dNew < Math.hypot(o.x - s.x, o.y - s.y)) return false;
+      const dNew = hullDistance(o, nx, ny);
+      if (dNew < 1.5 && dNew < hullDistance(o, s.x, s.y)) return false;
     }
     return true;
   }
@@ -608,6 +636,10 @@ export class Game {
   updateShips(dt) {
     for (const s of this.ships) {
       if (s.sinking > 0 || s.leaving) continue;
+      if (s.boss) {
+        updateBoss(this, s, dt);
+        continue;
+      }
       if (s.type === 'barge' && !s.landed && s.target) {
         const tx = s.target.ax + 0.5;
         const ty = s.target.ay + 0.5;
@@ -649,14 +681,14 @@ export class Game {
       if (spec.fireMin !== undefined) {
         s.fireTimer -= dt;
         if (s.fireTimer <= 0) {
-          for (let v = 0; v < (spec.volley || 1); v++) this.shipFire(s, spec.range, !!spec.scorch, v * 0.25);
+          this.shipFire(s, spec.range, !!spec.scorch);
           s.fireTimer = this.rng.range(spec.fireMin, spec.fireMax);
         }
       }
     }
   }
 
-  shipFire(s, range, scorch = false, delay = 0) {
+  shipFire(s, range, scorch = false) {
     const walls = [];
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < this.w; x++) {
@@ -689,11 +721,11 @@ export class Game {
       z0: 0.4,
       x1: tx + 0.5,
       y1: ty + 0.5,
-      t: -delay,
+      t: 0,
       dur: this.cfg.shipShot.flight,
       apex: this.cfg.shipShot.apex,
     });
-    if (delay === 0) this.emit('shipFire', { id: s.id, x: s.x, y: s.y, ship: s.type });
+    this.emit('shipFire', { id: s.id, x: s.x, y: s.y, ship: s.type });
   }
 
   landSappers(ship) {
@@ -768,9 +800,11 @@ export class Game {
     const reach = w.splash + 0.45 + (this.cfg.touchPlay ? this.cfg.touch?.hitAssist || 0 : 0);
     for (const s of this.ships) {
       if (s.sinking > 0) continue;
-      if (Math.hypot(s.x - p.x1, s.y - p.y1) <= reach) {
-        s.hits = Math.min(s.maxHits, s.hits + damage);
-        this.emit('shipHit', { id: s.id, x: s.x, y: s.y, damage });
+      if (hullDistance(s, p.x1, p.y1) <= reach) {
+        const dealt = s.boss ? hitBoss(this, s, p.x1, p.y1, reach, damage) : damage;
+        s.hits = Math.min(s.maxHits, s.hits + dealt);
+        // On a boss the damage shows where the shot struck.
+        this.emit('shipHit', { id: s.id, x: s.boss ? p.x1 : s.x, y: s.boss ? p.y1 : s.y, damage: dealt });
         if (s.hits >= s.maxHits) this.sinkShip(s);
       }
     }
@@ -782,12 +816,21 @@ export class Game {
   sinkShip(s) {
     s.sinking = 0.0001;
     this.sunk++;
-    const points = this.points(this.cfg.score.shipPerHit * s.maxHits);
+    const sc = this.cfg.score;
+    const points = this.points(sc.shipPerHit * s.maxHits + (s.boss ? sc.boss * this.stage : 0));
     this.score += points;
+    if (s.boss) {
+      this.bossFate = 'sunk';
+      // Shells still in the air land, but nothing new is aimed.
+      s.boss = { ...s.boss, state: 'sunk', marks: null };
+    }
     this.emit('sink', { id: s.id, x: s.x, y: s.y, ship: s.type, armoured: s.armoured, points });
-    if (this.sunk >= this.cfg.fleet.quota && !this.stageWon) {
+    const quotaMet = this.sunk >= this.cfg.fleet.quota;
+    if (quotaMet && this.bossDone() && !this.stageWon) {
       this.stageWon = true;
       this.emit('quota', {});
+    } else if (this.sunk === this.cfg.fleet.quota && !this.bossDone()) {
+      this.emit('bossLeft', { here: !!this.boss });
     }
   }
 
@@ -803,11 +846,19 @@ export class Game {
     const tx = Math.floor(p.x1);
     const ty = Math.floor(p.y1);
     const water = this.waterAt(p.x1, p.y1);
-    this.emit('impact', { shot: p.id, owner: 'enemy', x: p.x1, y: p.y1, water });
+    this.emit('impact', { shot: p.id, owner: 'enemy', x: p.x1, y: p.y1, water, big: !!p.big });
+    if (p.tiles) for (const [x, y] of p.tiles) this.strikeTile(x, y, { scorch: p.scorch, boss: true });
+    else this.strikeTile(tx, ty, { scorch: p.scorch });
+  }
+
+  // What an enemy hit does to one tile. A weapon covers four tiles, so a boss
+  // that catches it with one blast still only costs it one hit.
+  strikeTile(tx, ty, { scorch = false, boss = false } = {}) {
     if (!this.inBounds(tx, ty)) return;
     const i = this.idx(tx, ty);
-    const burnable = p.scorch && (this.map.terrain[i] === T.LAND || this.map.terrain[i] === T.SAND);
+    const burnable = scorch && (this.map.terrain[i] === T.LAND || this.map.terrain[i] === T.SAND);
     if (this.structures[i] === S.WALL) {
+      if (scorch && boss) return; // the bomb ship's fire dies against stone
       this.breakWall(i);
       this.emit('wallBroken', { x: tx + 0.5, y: ty + 0.5 });
       if (burnable) this.burn(i, tx, ty);
@@ -815,11 +866,11 @@ export class Game {
       this.burn(i, tx, ty);
     } else if (this.structures[i] === S.EMPL) {
       const e = this.emplacements.find((x) => x.id === this.owner[i]);
-      if (e) {
-        e.hp--;
-        this.emit('emplHit', { id: e.id, x: e.x + 1, y: e.y + 1 });
-        if (e.hp <= 0) this.removeEmplacement(e, 'destroyed');
-      }
+      if (!e || (boss && e.struckAt === this.phaseTime)) return;
+      if (boss) e.struckAt = this.phaseTime;
+      e.hp--;
+      this.emit('emplHit', { id: e.id, x: e.x + 1, y: e.y + 1 });
+      if (e.hp <= 0) this.removeEmplacement(e, 'destroyed');
     }
   }
 
@@ -849,6 +900,11 @@ export class Game {
   withdraw(s) {
     if (s.leaving || s.sinking > 0) return;
     s.leaving = true;
+    if (s.boss) {
+      s.boss = { ...s.boss, state: 'sail', marks: null };
+      this.bossFate ||= 'escaped';
+      this.emit('bossLeaves', {});
+    }
     s.leaveTime = 0;
     s.fireTimer = 99;
   }
@@ -890,6 +946,8 @@ export class Game {
   // after `fleet.finalRounds` rounds the rest follow, so a stage always ends.
   withdrawFleet() {
     const f = this.cfg.fleet;
+    const boss = this.boss;
+    if (boss && ++boss.boss.sieges >= this.cfg.boss.outlast) this.withdraw(boss);
     if (this.wavesSpawned < f.waves) return;
     this.finalRounds++;
     const all = this.finalRounds >= (f.finalRounds ?? 2);
@@ -904,11 +962,13 @@ export class Game {
     if (n) this.emit('fleetWithdraws', { count: n });
   }
 
-  // The stage's fleet is done for: the quota is sunk, or the last wave has
-  // sailed and hardly anything is left of it.
+  // The stage's fleet is done for: the boss is sunk or gone, and the quota is
+  // sunk or the last wave has sailed and hardly anything is left of it.
   fleetBeaten() {
     const f = this.cfg.fleet;
-    return this.stageWon || (this.wavesSpawned >= f.waves && this.shipsAfloat() < f.winAfloatBelow);
+    if (this.stageWon) return true;
+    if (!this.bossDone()) return false;
+    return this.sunk >= f.quota || (this.wavesSpawned >= f.waves && this.shipsAfloat() < f.winAfloatBelow);
   }
 
   // A standing keep that the walls enclose as they are right now (`held` is

@@ -646,7 +646,7 @@ function slab(len, w, h, inset, material, x, y, z = 0) {
 }
 
 // A gun turret on a barbette: rounded, sloped front, barrels with open bores.
-function turret(ctx, x, y, s, material, twin = false, dir = 1) {
+export function turret(ctx, x, y, s, material, twin = false, dir = 1) {
   const t = new THREE.Group();
   t.position.set(x, y, 0);
   t.rotation.y = dir > 0 ? 0 : Math.PI;
@@ -664,6 +664,7 @@ function turret(ctx, x, y, s, material, twin = false, dir = 1) {
     t.add(b);
     turned(b, [[0, 0.024], [0.1, 0.021], [0.1, 0.021], [0.1, 0.016], [0.1, 0.016], [0.29, 0.013], [0.29, 0.018], [0.32, 0.018], [0.32, 0.018], [0.32, 0.008]].map(([a, c]) => [a * s, c * s]), DARK, 0, 0, 0, 8);
   }
+  return t;
 }
 
 // ---- steel ship fittings ---------------------------------------------------
@@ -781,7 +782,8 @@ function ironclad(ctx, L, W) {
   poleMast(ctx, L * 0.13, 0.88 * s, big ? 2 : 1);
   if (big) poleMast(ctx, -L * 0.27, 0.72 * s, 1);
   g.add(flag(ctx, L * 0.13, deck + 0.88 * s + 0.03, 0xb0352b, 0.18 * s, 0.1 * s));
-  if (type !== 'galley') turret(ctx, -L * 0.33, deck, s * (big ? 1.05 : 0.8), BUFF, big, -1);
+  // The flagship's turrets move, so they are fitted apart (bosses.js).
+  if (type === 'skiff') turret(ctx, -L * 0.33, deck, s * 0.8, BUFF, false, -1);
   // Anchor and capstan on the foredeck, portholes along the hull.
   g.add(cyl(0.022 * s, 0.028 * s, 0.045 * s, 8, DARK, L * 0.38, deck + 0.022 * s, 0));
   for (let k = 0; k < 9; k++) {
@@ -1073,7 +1075,7 @@ function build(type, stage, armoured, tier) {
     const bx = L / 2 - L * 0.28;
     if (fam === 'frigate') turret(ctx, bx + L * 0.05, deck, scale * 0.9, m(0x9aa3aa, { surface: 'plain', roughness: 0.6 }));
     else if (fam === 'ironclad') {
-      turret(ctx, bx + L * 0.02, deck, scale * (type === 'flagship' ? 1.05 : 0.85), BUFF, type === 'flagship');
+      if (type === 'skiff') turret(ctx, bx + L * 0.02, deck, scale * 0.85, BUFF);
     } else if (fam === 'galleon') {
       g.add(boxPart(0.16 * scale, 0.06, 0.12 * scale, ctx.trim, bx, deck + 0.03, 0));
       const tube = cyl(0.026 * scale, 0.034 * scale, 0.3 * scale, 8, MATS.iron, bx + 0.12 * scale, deck + 0.08, 0);
@@ -1118,6 +1120,7 @@ function build(type, stage, armoured, tier) {
   rigging(ctx);
   mergeByMaterial(g);
   g.userData.smoke = ctx.smoke;
+  g.userData.form = H;
   return g;
 }
 

@@ -420,6 +420,23 @@ export class Sfx {
     for (let i = 0; i < 3; i++) this.drum(t + 0.4 + i * 0.45, v, 0.9);
   }
 
+  // A boss about to strike: two rising drum beats under a warning note, a
+  // horn from the sailing fleets and a klaxon from the steel ones.
+  bossAim(kind, pan = 0) {
+    const e = this.e;
+    const v = this.out({ pan, gain: 0.65, verb: 0.5, life: 2.2 });
+    if (!v) return;
+    const t = e.now + 0.02;
+    this.drum(t, v, 0.7);
+    this.drum(t + 0.35, v, 0.95);
+    if (kind === 'ironclad' || kind === 'missiles') {
+      for (let i = 0; i < 2; i++) tone(e, v, t + i * 0.45, { type: 'sawtooth', f0: 330, f1: 440, a: 0.03, hold: 0.22, dur: 0.12, peak: 0.16 });
+    } else {
+      brass(e, v, t, { f: midiHz(45), dur: 1.1, peak: 0.3, bright: 1000, a: 0.15 });
+      brass(e, v, t + 0.35, { f: midiHz(46), dur: 0.9, peak: 0.22, bright: 1200, a: 0.1 });
+    }
+  }
+
   drum(t, dest, peak = 0.8) {
     tone(this.e, dest, t, { f0: 110, f1: 48, dur: 0.5, peak });
     noise(this.e, dest, t, { type: 'lowpass', f0: 700, dur: 0.12, peak: peak * 0.4 });

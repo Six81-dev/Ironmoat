@@ -303,7 +303,7 @@ export class Effects {
   }
 
   trail(kind, owner, x, y, z) {
-    if (owner === 'enemy') {
+    if (owner === 'enemy' && kind !== 'missile') {
       if (kind === 'fire') {
         this.fire(x, y, z, { size: 0.28, life: 0.35, rise: 0.2, spread: 0.08, intensity: 4 });
         this.smoke(x, y, z, { size: 0.15, grow: 0.5, life: 0.9, color: 0x3a3632, alpha: 0.5, rise: 0.3, spread: 0.08, jitter: 0.05 });
@@ -330,7 +330,45 @@ export class Effects {
     }
   }
 
+  // A boss letting fly: smoke and flame from wherever its weapon sits.
+  bossFire(e, ship) {
+    if (e.kind === 'castle') {
+      this.dust(e.x, 0.5, e.y, { count: 5, size: 0.4 });
+      return;
+    }
+    const hx = ship?.hx ?? 1;
+    const hy = ship?.hy ?? 0;
+    const spots = e.kind === 'broadside' ? [-1.5, -0.9, -0.3, 0.3, 0.9, 1.5] : e.kind === 'ironclad' ? [1.4, -1.6] : e.kind === 'missiles' ? [1.5] : [0.5];
+    for (const d of spots) {
+      const x = e.x + hx * d;
+      const z = e.y + hy * d;
+      this.glow(x, 0.6, z, 1.4, 0.15, 0xffd9a0, 6);
+      this.smoke(x, 0.6, z, { count: 5, size: 0.4, grow: 1.8, color: 0xb8b2a8, alpha: 0.75, life: 2.4, rise: 0.7, spread: 0.6 });
+    }
+    this.flashes.flash(e.x, 1.4, e.y, 40, 0.25);
+  }
+
+  // The ram strikes the beach and the shock runs out through the ground.
+  bossRam(x, z, ground) {
+    this.dust(x, ground + 0.1, z, { count: 18, size: 0.8, color: 0xd2c08e, life: 2.2, speed: 3.4, alpha: 0.75 });
+    this.debris.spawn('rock', x, ground + 0.2, z, { count: 16, speed: 4.5, up: 6, size: 0.16, color: 0xb8a67c });
+    this.splash(x, z, 1.5);
+    this.ring(x, ground + 0.08, z, 5, 0.7, 0xf2e2b8, 0.6);
+    this.ring(x, ground + 0.08, z, 9, 1, 0xf2e2b8, 0.35);
+  }
+
+  // A hit where it hurts: a gold flash and a shower of sparks.
+  bossWeak(x, z) {
+    this.glow(x, 0.8, z, 2, 0.2, 0xffe08a, 7);
+    this.sparks(x, 0.7, z, { count: 22, speed: 5, life: 0.8, size: 0.08 });
+    this.ring(x, WATER_Y + 0.1, z, 2.4, 0.4, 0xffe08a, 0.8);
+  }
+
   impact(e, ground) {
+    if (e.big && e.owner === 'enemy') {
+      this.explosion(e.x, e.water ? WATER_Y : ground, e.y, 1.3, { water: e.water });
+      return;
+    }
     const gun = ['cannon', 'mortar', 'artillery', 'missile'].includes(e.kind);
     if (e.owner === 'player' && gun) {
       const scale = e.kind === 'mortar' ? 1.25 : e.kind === 'missile' ? 1.35 : e.kind === 'artillery' ? 1 : 0.8;
