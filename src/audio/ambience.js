@@ -1,3 +1,4 @@
+import { glide, makeFilter } from './engine.js';
 import { noise, tone } from './synth.js';
 
 // The coast's background: surf rolling in, wind that gusts, gulls now and
@@ -33,7 +34,7 @@ export class Ambience {
     // Steady sea bed: brown noise, low.
     this.seaBed = ctx.createGain();
     this.seaBed.gain.value = 0.25;
-    const seaF = ctx.createBiquadFilter();
+    const seaF = makeFilter(ctx);
     seaF.type = 'lowpass';
     seaF.frequency.value = 380;
     loop('brown').connect(seaF);
@@ -43,7 +44,7 @@ export class Ambience {
     // Breaking surf: pink noise whose level and brightness swell per wave.
     this.surf = ctx.createGain();
     this.surf.gain.value = 0.0001;
-    this.surfF = ctx.createBiquadFilter();
+    this.surfF = makeFilter(ctx);
     this.surfF.type = 'lowpass';
     this.surfF.frequency.value = 600;
     loop('pink').connect(this.surfF);
@@ -57,7 +58,7 @@ export class Ambience {
     // Wind: band of pink noise sweeping about.
     this.wind = ctx.createGain();
     this.wind.gain.value = 0.05;
-    this.windF = ctx.createBiquadFilter();
+    this.windF = makeFilter(ctx);
     this.windF.type = 'bandpass';
     this.windF.Q.value = 1.6;
     this.windF.frequency.value = 500;
@@ -68,7 +69,7 @@ export class Ambience {
     // Siege murmur: voices-ish band of noise with a slow wobble.
     this.murmur = ctx.createGain();
     this.murmur.gain.value = 0;
-    const mf = ctx.createBiquadFilter();
+    const mf = makeFilter(ctx);
     mf.type = 'bandpass';
     mf.frequency.value = 420;
     mf.Q.value = 2.2;
@@ -86,7 +87,7 @@ export class Ambience {
     // Rain on stone and sea: silent until a storm.
     this.rain = ctx.createGain();
     this.rain.gain.value = 0;
-    const rf = ctx.createBiquadFilter();
+    const rf = makeFilter(ctx);
     rf.type = 'bandpass';
     rf.frequency.value = 2600;
     rf.Q.value = 0.4;
@@ -158,7 +159,7 @@ export class Ambience {
   cricket(pan) {
     const v = this.e.voice({ pan, gain: 0.05, verb: 0.2, life: 1, bus: this.e.amb });
     if (!v) return;
-    const t = this.e.ctx.currentTime + 0.01;
+    const t = this.e.now + 0.01;
     const f = 4100 + Math.random() * 500;
     for (let i = 0; i < 4; i++) tone(this.e, v, t + i * 0.055, { f0: f, a: 0.01, dur: 0.03, peak: 0.5 });
   }
@@ -168,7 +169,7 @@ export class Ambience {
     const v = this.e.voice({ pan, gain: 0.12 + Math.random() * 0.08, verb: 0.4, life: 2.5, bus: this.e.amb });
     if (!v) return;
     const ctx = this.e.ctx;
-    let t = ctx.currentTime;
+    let t = this.e.now;
     const base = 1100 + Math.random() * 500;
     const cries = 2 + Math.floor(Math.random() * 3);
     for (let i = 0; i < cries; i++) {
@@ -186,7 +187,7 @@ export class Ambience {
       fa.gain.value = f * 0.05;
       fl.connect(fa);
       fa.connect(osc.frequency);
-      const bp = ctx.createBiquadFilter();
+      const bp = makeFilter(ctx);
       bp.type = 'bandpass';
       bp.frequency.value = f * 1.3;
       bp.Q.value = 1.2;

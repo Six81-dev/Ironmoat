@@ -1,3 +1,4 @@
+import { makeFilter } from './engine.js';
 import { midiHz } from './synth.js';
 import { Recorded } from './recorded.js';
 
@@ -224,7 +225,7 @@ export class Music {
   }
 
   lowpass(f, q = 0.7, dest) {
-    const fl = this.e.ctx.createBiquadFilter();
+    const fl = makeFilter(this.e.ctx);
     fl.type = 'lowpass';
     fl.frequency.value = f;
     fl.Q.value = q;
@@ -317,7 +318,7 @@ export class Music {
   synthLead(f, t, len, gain) {
     const ctx = this.e.ctx;
     const out = this.out(t, gain, 0.3);
-    const fl = ctx.createBiquadFilter();
+    const fl = makeFilter(ctx);
     fl.type = 'lowpass';
     fl.Q.value = 4;
     fl.frequency.setValueAtTime(3500, t);
@@ -331,7 +332,7 @@ export class Music {
     const g = this.group;
     const ctx = this.e.ctx;
     const out = this.out(t, g === 'modern' ? 0.16 : 0.12, 0.08);
-    const fl = ctx.createBiquadFilter();
+    const fl = makeFilter(ctx);
     fl.type = 'lowpass';
     fl.Q.value = g === 'modern' ? 6 : 1;
     fl.frequency.setValueAtTime(g === 'modern' ? 1800 : 700, t);
@@ -348,7 +349,7 @@ export class Music {
     const ctx = this.e.ctx;
     const src = ctx.createBufferSource();
     src.buffer = this.e.white;
-    const fl = ctx.createBiquadFilter();
+    const fl = makeFilter(ctx);
     fl.type = type;
     fl.frequency.value = f;
     fl.Q.value = q;

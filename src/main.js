@@ -55,7 +55,7 @@ const toScreen = (x, y) => view.toScreen(x, y);
 
 // Sound: everything is synthesized (src/audio). The context starts on the
 // first tap or key press, as mobile browsers require.
-const audio = new AudioEngine();
+const audio = new AudioEngine({ touch: isTouchDevice() });
 audio.attach();
 const panPoint = new Vector3();
 const sound = new SoundDirector(audio, (x, y) => {

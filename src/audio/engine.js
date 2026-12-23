@@ -2,10 +2,14 @@ import { loadAudioSettings, saveAudioSettings, sliderGain } from './settings.js'
 
 // The Web Audio graph every sound plays through:
 //
-//   voices ─┬─> sfx bus ──────┐
-//           └─> reverb send ──┤
-//   music ─────> music bus ───┼─> master ─> limiter ─> speakers
-//   ambience ──> amb bus ─────┘
+//   voices ─┬─> sfx bus ─> levelling ─┐
+//           └─> reverb send ─┘        │
+//   music ─────> music bus ───────────┼─> master ─> limiter ─> soft clip ─> speakers
+//   ambience ──> amb bus ─────────────┘
+//
+// Effects are levelled on their own, so a pile of explosions holds itself down
+// instead of dragging the music under. The soft clip rounds off whatever gets
+// past the limiter in its first moments, which would otherwise crackle.
 //
 // Nothing here loads a file: noise buffers and the reverb's impulse response
 // are generated once when audio first unlocks.
@@ -15,14 +19,55 @@ import { loadAudioSettings, saveAudioSettings, sliderGain } from './settings.js'
 // key press, and re-resumed after the tab comes back into view.
 
 const UNLOCK_EVENTS = ['pointerup', 'touchend', 'click', 'keydown'];
-const MAX_VOICES = 40;
+// Sounds at once. Past this the one nearest its end is faded out to make room,
+// so a new sound is always heard.
+const MAX_VOICES = 32;
+const MAX_VOICES_TOUCH = 20;
+// These bring the levels back to where they were with a single plain limiter.
+const OUT_TRIM = 1.19;
+const LEVEL_TRIM = 0.64;
+const FADE_OUT = 0.012; // time constant for cutting a sound short without a click
+
+// Output that is straight up to 0.7 and bends smoothly to stay under 1.
+export function softClip(x) {
+  const a = Math.abs(x);
+  return a <= 0.7 ? x : Math.sign(x) * (0.7 + 0.29 * Math.tanh((a - 0.7) / 0.29));
+}
+const CLIP_RANGE = 4; // the curve covers inputs up to this
+
+// Moves a param from wherever it is to `value`, starting at `t`: no jump, even
+// in the middle of a ramp.
+export function glide(param, value, t, tau) {
+  if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(t);
+  else {
+    const v = param.value;
+    param.cancelScheduledValues(t);
+    param.setValueAtTime(v, t);
+  }
+  param.setTargetAtTime(value, t, tau);
+}
+
+// A filter that follows its sweeps in steps of a few milliseconds. The default
+// works its coefficients out again for every sample, which is the heaviest job
+// in a busy mix and one that phones can't keep up with.
+export function makeFilter(ctx) {
+  const f = ctx.createBiquadFilter();
+  for (const p of [f.frequency, f.Q, f.gain, f.detune]) if (p && 'automationRate' in p) p.automationRate = 'k-rate';
+  return f;
+}
 
 export class AudioEngine {
-  constructor({ storage } = {}) {
+  // `touch` is for phones and tablets: more buffering, fewer sounds at once and
+  // a shorter reverb, so the sound survives a busy processor.
+  constructor({ storage, touch = false } = {}) {
     this.storage = storage;
+    this.touch = touch;
+    this.maxVoices = touch ? MAX_VOICES_TOUCH : MAX_VOICES;
+    this.lead = 0.01;
+    this.lastDuck = -9;
     this.settings = loadAudioSettings(storage);
     this.ctx = null;
-    this.voices = 0;
+    this.playing = []; // { g, nodes, until }
     this.listeners = new Set();
     this.hidden = false;
     this.onUnlock = null;
@@ -34,8 +79,11 @@ export class AudioEngine {
     return !!this.ctx && this.ctx.state === 'running' && !this.hidden;
   }
 
+  // When a sound asked for now should start. The device renders a buffer at a
+  // time, so a start at the clock's exact time is already in the past and its
+  // attack would be cut off with a click.
   get now() {
-    return this.ctx ? this.ctx.currentTime : 0;
+    return this.ctx ? this.ctx.currentTime + this.lead : 0;
   }
 
   // Wire the first-gesture unlock and tab visibility. Safe to call once in a browser.
@@ -67,7 +115,7 @@ export class AudioEngine {
       const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
       if (!AC) return;
       try {
-        this.ctx = new AC({ latencyHint: 'interactive' });
+        this.ctx = new AC({ latencyHint: this.touch ? 0.06 : 'interactive' });
       } catch {
         return;
       }
@@ -80,23 +128,39 @@ export class AudioEngine {
   build() {
     const ctx = this.ctx;
     this.limiter = ctx.createDynamicsCompressor();
-    this.limiter.threshold.value = -10;
-    this.limiter.knee.value = 6;
-    this.limiter.ratio.value = 12;
-    this.limiter.attack.value = 0.003;
-    this.limiter.release.value = 0.25;
-    this.limiter.connect(ctx.destination);
+    this.limiter.threshold.value = -6;
+    this.limiter.knee.value = 4;
+    this.limiter.ratio.value = 20;
+    this.limiter.attack.value = 0.002;
+    this.limiter.release.value = 0.12;
+    this.trim = ctx.createGain();
+    this.trim.gain.value = OUT_TRIM / CLIP_RANGE;
+    const clip = ctx.createWaveShaper();
+    clip.curve = Float32Array.from({ length: 2049 }, (_, i) => softClip((i / 1024 - 1) * CLIP_RANGE));
+    this.limiter.connect(this.trim);
+    this.trim.connect(clip);
+    clip.connect(ctx.destination);
 
     this.master = ctx.createGain();
     this.master.connect(this.limiter);
     this.sfx = ctx.createGain();
     this.music = ctx.createGain();
     this.amb = ctx.createGain();
-    for (const b of [this.sfx, this.music, this.amb]) b.connect(this.master);
+    this.level = ctx.createDynamicsCompressor();
+    this.level.threshold.value = -20;
+    this.level.knee.value = 12;
+    this.level.ratio.value = 5;
+    this.level.attack.value = 0.004;
+    this.level.release.value = 0.18;
+    const levelTrim = ctx.createGain();
+    levelTrim.gain.value = LEVEL_TRIM;
+    this.sfx.connect(this.level);
+    this.level.connect(levelTrim);
+    for (const b of [levelTrim, this.music, this.amb]) b.connect(this.master);
 
     // Short outdoor-ish reverb: a decaying noise impulse.
     this.reverb = ctx.createConvolver();
-    this.reverb.buffer = this.impulse(2.4, 2.6);
+    this.reverb.buffer = this.impulse(this.touch ? 1.5 : 2.4, 2.6);
     this.reverbOut = ctx.createGain();
     this.reverbOut.gain.value = 0.55;
     this.reverb.connect(this.reverbOut);
@@ -133,6 +197,7 @@ export class AudioEngine {
         b6 = w * 0.115926;
       }
     });
+    this.lead = Math.min(0.08, Math.max(0.01, (ctx.baseLatency || 0) + 0.006));
     this.apply(true);
   }
 
@@ -201,39 +266,40 @@ export class AudioEngine {
     this.musicRest = on ? 0.45 : 1;
     this.ambLift = on ? 1.8 : 1;
     if (!this.ctx) return;
-    const t = this.ctx.currentTime;
-    this.duck.gain.cancelScheduledValues(t);
-    this.duck.gain.setTargetAtTime(this.musicRest, t, 0.25);
+    glide(this.duck.gain, this.musicRest, this.now, 0.25);
     this.apply();
   }
 
-  // Briefly lower the music under a big hit.
+  // Briefly lower the music under a big hit. Hits that keep coming lower it
+  // less, so it never seems to drop out.
   duckMusic(amount = 0.5, hold = 0.25) {
     if (!this.ctx) return;
     const g = this.duck.gain;
-    const t = this.ctx.currentTime;
-    g.cancelScheduledValues(t);
-    g.setTargetAtTime((1 - amount) * this.musicRest, t, 0.02);
+    const t = this.now;
+    if (t - this.lastDuck < 1.2) amount *= 0.5;
+    this.lastDuck = t;
+    glide(g, (1 - amount) * this.musicRest, t, 0.04);
     g.setTargetAtTime(this.musicRest, t + hold, 0.4);
   }
 
   // ---- voices ------------------------------------------------------------
 
   // An output chain for one sound: gain -> panner -> sfx bus (+ reverb send).
-  // Returns null when audio is off or too many sounds are playing, so callers
-  // can skip building the sound at all.
+  // Returns null when audio is off, so callers can skip building the sound.
   voice({ pan = 0, gain = 1, verb = 0.2, life = 1, bus } = {}) {
     if (!this.running || this.settings.muted) return null;
-    if (this.voices >= MAX_VOICES) return null;
     const ctx = this.ctx;
+    if (this.playing.length >= this.maxVoices) this.makeRoom();
     const g = ctx.createGain();
     g.gain.value = gain;
+    const nodes = [g];
     let out = g;
     if (ctx.createStereoPanner) {
       const p = ctx.createStereoPanner();
       p.pan.value = Math.max(-1, Math.min(1, pan));
       g.connect(p);
       out = p;
+      nodes.push(p);
     }
     out.connect(bus || this.sfx);
     if (verb > 0) {
@@ -241,17 +307,39 @@ export class AudioEngine {
       s.gain.value = verb;
       out.connect(s);
       s.connect(this.reverb);
+      nodes.push(s);
     }
-    this.voices++;
-    setTimeout(() => {
-      this.voices--;
-      try {
-        g.disconnect();
-        out.disconnect();
-      } catch {
-        // already gone
-      }
-    }, (life + 0.3) * 1000);
+    const v = { g, nodes, life, until: this.now + life };
+    this.playing.push(v);
+    this.endLater(v);
     return g;
+  }
+
+  // Ends a voice once the audio clock says it is over. The clock stops while
+  // the tab is hidden, so the timer alone can't tell.
+  endLater(v) {
+    const over = v.until + 0.2; // room for the last of the tail
+    const left = over - this.ctx.currentTime;
+    setTimeout(() => {
+      if (v.ended) return;
+      if (this.ctx.currentTime < over - 0.01) this.endLater(v);
+      else this.end(v);
+    }, Math.max(50, left * 1000));
+  }
+
+  end(v) {
+    if (v.ended) return;
+    v.ended = true;
+    this.playing = this.playing.filter((x) => x !== v);
+    glide(v.g.gain, 0, this.now, FADE_OUT);
+    setTimeout(() => {
+      for (const n of v.nodes) n.disconnect();
+    }, 200);
+  }
+
+  makeRoom() {
+    const t = this.now;
+    const left = (v) => (v.until - t) / v.life;
+    this.end(this.playing.reduce((a, b) => (left(b) < left(a) ? b : a)));
   }
 }

@@ -3,9 +3,9 @@ const KEY = 'ironmoat.audio.v1';
 
 export const AUDIO_DEFAULTS = Object.freeze({
   master: 0.8,
-  sfx: 0.9,
-  music: 0.55,
-  ambience: 0.7,
+  sfx: 0.66,
+  music: 0.86,
+  ambience: 0.51,
   muted: false,
 });
 
