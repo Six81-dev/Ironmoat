@@ -31,6 +31,7 @@ export const CONFIG = {
     rockOutcrops: 4,
     coastRow: 12, // average row of the shoreline (sea is at the top, row 0)
     coastWobble: 4,
+    islandRow: 14.5, // the middle row of an island
     inletDepth: 15, // an inlet must reach at least this row
   },
 
@@ -232,7 +233,7 @@ export const CONFIG = {
       mendCut: 4,
       keepCount: 4,
       coastWobble: 6,
-      coasts: ['shore'],
+      coasts: ['broadIsland', 'narrowIsland'],
       bargeScale: 1.2,
       galleyChance: 0.35,
       armouredChance: 0.6,
@@ -278,6 +279,32 @@ export const CONFIG = {
       shipFire: 0.9,
       extraQuota: 2,
       bargeScale: 0.6,
+      keepMin: 3,
+    },
+    // The finale. `island` is its half-width and half-height in tiles.
+    broadIsland: {
+      name: 'Broad island',
+      level: 'Hard',
+      note: 'Sea all the way round. Ships attack from the top and the bottom.',
+      score: 1.25,
+      sides: ['top', 'bottom'],
+      island: [17, 10],
+      // Two fronts are hard on their own, so the fleet is eased.
+      shipFire: 2.6,
+      extraQuota: -6,
+      bargeScale: 0.3,
+      keepMin: 3,
+    },
+    narrowIsland: {
+      name: 'Narrow island',
+      level: 'Brutal',
+      note: 'The same two fronts, with less land to build on.',
+      score: 1.5,
+      sides: ['top', 'bottom'],
+      island: [14.5, 8],
+      shipFire: 2,
+      extraQuota: -5,
+      bargeScale: 0.4,
       keepMin: 3,
     },
   },

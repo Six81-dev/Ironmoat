@@ -30,6 +30,7 @@ export function drawCoast(canvas, map, sides) {
   const spots = {
     top: [0.2, 0.5, 0.8].map((f) => [w * f, 6, Math.PI / 2]),
     left: [0.36, 0.58].map((f) => [6, h * f, 0]),
+    bottom: [0.2, 0.5, 0.8].map((f) => [w * f, h - 6, -Math.PI / 2]),
     right: [0.36, 0.58].map((f) => [w - 6, h * f, Math.PI]),
   };
   ctx.fillStyle = '#ff6a55';

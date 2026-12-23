@@ -11,7 +11,7 @@ import { WEAR_PAD, eraGround, macroTexture, paintWear } from './ground.js';
 // beaches, rocky outcrops and a seabed that deepens away from shore. Past the
 // play area the coast carries on along both sides, the land rises through
 // wooded hills into ridges and cliffs, and the seabed keeps deepening, so the
-// board sits in a valley that opens onto the sea.
+// board sits in a valley that opens onto the sea. An island has only sea.
 
 export const WATER_Y = -0.3;
 export const MARGIN = 26;
@@ -36,7 +36,9 @@ export function makeHeightField(map, w, h, seed = 1) {
   };
   const leftCoast = edgeCoast(0);
   const rightCoast = edgeCoast(w - 1);
+  // Round an island there is only open sea.
   const coastAt = (x) => {
+    if (map.island) return Infinity;
     const out = x < 0 ? -x : x - (w - 1);
     const base = x < 0 ? leftCoast : rightCoast;
     const k = Math.min(1, out / 30);

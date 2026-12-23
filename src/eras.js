@@ -54,6 +54,7 @@ export function stageConfig(base = CONFIG, stage = 1, { retry = false, touch = f
 
   cfg.coast = shape;
   cfg.map.kind = coast;
+  cfg.map.island = shape.island;
   cfg.map.keepMin = Math.min(cfg.map.keepMin, shape.keepMin ?? Infinity);
 
   cfg.pieces.weights = { ...era.pieces };
