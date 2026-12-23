@@ -250,6 +250,10 @@ mutes; the title and pause cards have Master, Effects, Music and Ambience
 sliders, remembered between visits. Audio starts on the first tap or key press,
 as mobile browsers require, and pauses while the tab is hidden.
 
+When many sounds pile up, the one nearest its end fades out so that a new one is
+always heard. Effects are levelled apart from the music, so a barrage doesn't
+drag the music down. Phones get a larger audio buffer and fewer sounds at once.
+
 ### Controls
 
 | Input | Action |

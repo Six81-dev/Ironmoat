@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { loadAudioSettings, saveAudioSettings, AUDIO_DEFAULTS, sliderGain } from '../src/audio/settings.js';
-import { AudioEngine } from '../src/audio/engine.js';
+import { AudioEngine, softClip } from '../src/audio/engine.js';
+import { Sfx } from '../src/audio/sfx.js';
 import { SoundDirector } from '../src/audio/director.js';
 import { _test } from '../src/audio/music.js';
 import { Game } from '../src/game.js';
@@ -40,6 +41,96 @@ describe('audio settings', () => {
     expect(seen).toBe(true);
     expect(new AudioEngine({ storage: store }).settings.muted).toBe(true);
     expect(e.voice()).toBeNull();
+  });
+});
+
+// Just enough of an audio context to build the mixer and count what it does.
+class FakeContext {
+  constructor(opts) {
+    Object.assign(this, { opts, currentTime: 1, state: 'running', sampleRate: 8000, baseLatency: 0.04, destination: {} });
+    const param = () => {
+      const p = { value: 0, log: [] };
+      for (const m of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime', 'cancelScheduledValues', 'cancelAndHoldAtTime']) {
+        p[m] = (...a) => p.log.push([m, ...a]);
+      }
+      return p;
+    };
+    const node = () => {
+      const n = { off: 0, connect: () => {}, disconnect: () => n.off++, start: () => {}, stop: () => {} };
+      for (const k of ['gain', 'pan', 'frequency', 'Q', 'detune', 'playbackRate', 'threshold', 'knee', 'ratio', 'attack', 'release']) n[k] = param();
+      return n;
+    };
+    for (const k of ['Gain', 'DynamicsCompressor', 'WaveShaper', 'Convolver', 'StereoPanner', 'BiquadFilter', 'Oscillator', 'BufferSource']) this[`create${k}`] = node;
+    this.createBuffer = (ch, len, rate) => ({ duration: len / rate, getChannelData: () => new Float32Array(len) });
+  }
+}
+
+describe('mixing many sounds', () => {
+  const start = (touch) => {
+    vi.useFakeTimers();
+    vi.stubGlobal('AudioContext', FakeContext);
+    const e = new AudioEngine({ storage: memStore(), touch });
+    e.unlock();
+    return e;
+  };
+  const done = () => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  };
+
+  it('always plays a new sound, fading out the one nearest its end', () => {
+    const e = start(true);
+    const dying = e.voice({ life: 0.2 });
+    for (let i = 1; i < e.maxVoices; i++) expect(e.voice({ life: 2 })).not.toBeNull();
+    e.ctx.currentTime += 0.15;
+    expect(e.voice({ life: 2 })).not.toBeNull();
+    expect(e.playing).toHaveLength(e.maxVoices);
+    expect(dying.gain.log.at(-1).slice(0, 2)).toEqual(['setTargetAtTime', 0]);
+    expect(dying.off).toBe(0); // still connected while it fades
+    vi.advanceTimersByTime(250);
+    expect(dying.off).toBe(1);
+    done();
+  });
+
+  it('waits for the audio clock before ending a sound', () => {
+    const e = start(false);
+    const v = e.voice({ life: 0.5 });
+    vi.advanceTimersByTime(3000); // the tab was hidden: the audio clock stood still
+    expect(v.off).toBe(0);
+    e.ctx.currentTime += 3;
+    vi.advanceTimersByTime(3000);
+    expect(v.off).toBe(1);
+    expect(e.playing).toHaveLength(0);
+    done();
+  });
+
+  it('starts sounds past the buffer being played, with more buffer on touch', () => {
+    const e = start(true);
+    expect(e.now).toBeGreaterThan(e.ctx.currentTime + e.ctx.baseLatency);
+    expect(e.ctx.opts.latencyHint).toBeGreaterThan(0.03);
+    done();
+  });
+
+  it('plays two equal blasts at the same moment once, and a bigger one again', () => {
+    const e = start(true);
+    const s = new Sfx(e);
+    s.explosion(0.5);
+    s.explosion(0.5);
+    expect(e.playing).toHaveLength(1);
+    s.explosion(0.9);
+    expect(e.playing).toHaveLength(2);
+    done();
+  });
+
+  it('never lets the output reach full scale', () => {
+    expect(softClip(0.5)).toBe(0.5);
+    let was = -2;
+    for (let x = -4; x <= 4; x += 0.01) {
+      const y = softClip(x);
+      expect(Math.abs(y)).toBeLessThan(1);
+      expect(y).toBeGreaterThanOrEqual(was);
+      was = y;
+    }
   });
 });
 
