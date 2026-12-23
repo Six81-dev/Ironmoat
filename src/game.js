@@ -7,6 +7,7 @@ import { randomPiece, rotateCells } from './pieces.js';
 import { T, S, DIR4 } from './grid.js';
 import { stageConfig } from './eras.js';
 import { makePower, powerFull, chargePower, usePower, powerImpact, updatePlight } from './powers.js';
+import { STORM, forecast, makeWeather, startWeather, updateWeather, windDrift, shine } from './weather.js';
 import { makeBoss, readyBoss, updateBoss, hitBoss, hullDistance, canFloat, findBoss } from './bosses.js';
 
 export const PHASE = {
@@ -94,6 +95,7 @@ export class Game {
     this.flagshipSpawned = false;
     this.bossFate = null; // 'sunk' or 'escaped' once the boss is dealt with
     this.power = makePower(); // see powers.js
+    this.weather = makeWeather(cfg, this.seed, stage); // see weather.js
     this.sunk = 0;
     this.sappersKilled = 0;
     this.wavesSpawned = 0;
@@ -222,6 +224,24 @@ export class Game {
     return this.warnLeft > 0;
   }
 
+  // This round's weather, and the next one's: { kind, wind }.
+  get sky() {
+    return forecast(this, this.round);
+  }
+
+  get nextSky() {
+    return forecast(this, this.round + 1);
+  }
+
+  get stormy() {
+    return this.phase === PHASE.SIEGE && this.sky.kind === STORM;
+  }
+
+  // Heavy seas slow every ship.
+  get shipPace() {
+    return this.stormy ? this.cfg.weather.storm.shipSpeed : 1;
+  }
+
   // ---- Muster ------------------------------------------------------------
 
   chooseKeep(tx, ty) {
@@ -320,6 +340,7 @@ export class Game {
       e.reloadLeft = 0;
     }
     for (const s of this.ships) this.armShip(s);
+    startWeather(this);
     this.enterPhase(PHASE.SIEGE, this.cfg.timers.siege);
   }
 
@@ -347,8 +368,8 @@ export class Game {
 
   // Guided missiles lock onto the afloat ship nearest the aim point.
   lockTarget(fx, fy) {
-    const r = this.weapon.lockRadius;
-    if (!r) return null;
+    if (!this.weapon.lockRadius) return null;
+    const r = this.weapon.lockRadius * (this.stormy ? this.cfg.weather.storm.lockScale : 1);
     let best = null;
     let bestD = r;
     for (const s of this.ships) {
@@ -360,6 +381,20 @@ export class Game {
       }
     }
     return best;
+  }
+
+  // Where a shot aimed at (fx, fy) would land once the wind has had its way
+  // with it, or null if no weapon can take it.
+  aimLanding(fx, fy) {
+    const e = this.nextShooter(fx, fy);
+    if (!e) return null;
+    const [cx, cy] = this.emplacementCenter(e);
+    const [wx, wy] = windDrift(this, this.flightTime(Math.hypot(fx - cx, fy - cy)));
+    return { x: fx + wx, y: fy + wy };
+  }
+
+  flightTime(d) {
+    return this.weapon.flightBase + d * this.weapon.flightPerTile;
   }
 
   fire(fx, fy) {
@@ -387,6 +422,8 @@ export class Game {
         ty += Math.sin(a) * r;
       }
       const d = Math.hypot(tx - cx, ty - cy);
+      const dur = this.flightTime(d);
+      const [wx, wy] = windDrift(this, dur);
       this.projectiles.push({
         id: this.nextId++,
         owner: 'player',
@@ -395,10 +432,12 @@ export class Game {
         x0: cx,
         y0: cy,
         z0: 0.9,
-        x1: tx,
-        y1: ty,
+        x1: tx + wx,
+        y1: ty + wy,
+        wx, // of that, what the wind did (its path bends by it)
+        wy,
         t: -k * (w.burstGap || 0), // later shots in a burst wait their turn
-        dur: w.flightBase + d * w.flightPerTile,
+        dur,
         apex: w.apexBase + d * w.apexPerTile,
         damage: w.damage,
         lockId: lock ? lock.id : null,
@@ -679,7 +718,7 @@ export class Game {
         }
       }
 
-      const step = s.speed * dt;
+      const step = s.speed * this.shipPace * dt;
       const nx = s.x + s.hx * step;
       const ny = s.y + s.hy * step;
       if (this.shipCanMove(s, nx, ny)) {
@@ -727,7 +766,7 @@ export class Game {
     }
     if (!target) return;
     let [tx, ty] = target;
-    if (this.rng.chance(this.cfg.shipShot.missChance)) {
+    if (this.rng.chance(this.cfg.shipShot.missChance + (this.stormy ? this.cfg.weather.storm.miss : 0))) {
       const [dx, dy] = this.rng.pick(DIR4);
       tx += dx;
       ty += dy;
@@ -746,6 +785,7 @@ export class Game {
       dur: this.cfg.shipShot.flight,
       apex: this.cfg.shipShot.apex,
     });
+    shine(this, s.x, s.y, 2, 1);
     this.emit('shipFire', { id: s.id, x: s.x, y: s.y, ship: s.type });
   }
 
@@ -798,6 +838,7 @@ export class Game {
     if (!done.length) return;
     this.projectiles = this.projectiles.filter((p) => p.t < p.dur);
     for (const p of done) {
+      if (p.owner === 'player') shine(this, p.x1, p.y1, this.cfg.weather.night.burst, this.cfg.weather.night.burstSecs);
       if (p.power) powerImpact(this, p);
       else if (p.owner === 'player') this.playerImpact(p);
       else this.enemyImpact(p);
@@ -1385,6 +1426,7 @@ export class Game {
         if (this.phase === PHASE.ARM && this.phaseTime <= 0) this.endArm();
         break;
       case PHASE.SIEGE: {
+        updateWeather(this, dt);
         this.updateShips(dt);
         this.steerMissiles(dt);
         this.updateProjectiles(dt);

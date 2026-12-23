@@ -181,6 +181,7 @@ export class Effects {
     this.debris = new Debris(scene, q.debris, q.shadows > 1024);
     this.flashes = new Flashes(scene, q.post ? 3 : 0);
     this.water = null;
+    this.night = 0; // 0..1, set by the view: light spreads over a dark sea
     this.close = false; // a film camera is near: blasts must not white it out
     this.groundAt = () => 0;
     this.debris.onSplash = (x, z, s) => this.smallSplash(x, z, s * 3);
@@ -226,6 +227,25 @@ export class Effects {
 
   glow(x, y, z, size = 1.5, life = 0.18, color = 0xffc070, intensity = 5) {
     this.p.spawn(x, y, z, { frame: FRAME.GLOW, size, grow: size * 1.3, life, color, intensity, spread: 0, fadeIn: 0.01, fadePow: 1 });
+  }
+
+  // Light a burst throws on the sea around it, at night only.
+  seaGlow(x, z, radius, life, color = 0xffc060) {
+    if (this.night < 0.05) return;
+    const y = Math.max(WATER_Y, this.groundAt(x, z)) + 0.1;
+    this.p.spawn(x, y, z, { frame: FRAME.GLOW, flat: true, size: radius * 2.2, grow: radius * 2.6, life, color, intensity: 0.6 * this.night * (this.close ? 0.4 : 1), spread: 0, fadeIn: 0.04, fadePow: 1 });
+  }
+
+  // Where lightning comes down: steam and spray, and sparks off a ship.
+  lightning(e) {
+    this.glow(e.x, 0.4, e.y, 1.6, 0.4, 0xcfdcff, 2);
+    if (e.ship === null) {
+      this.splash(e.x, e.y, 1);
+      return;
+    }
+    this.sparks(e.x, 0.6, e.y, { count: 18, speed: 3.5, life: 0.8 });
+    this.debris.spawn('wood', e.x, 0.8, e.y, { count: 6, speed: 2.5, up: 4, size: 0.14, color: 0x6a5a4a });
+    this.smoke(e.x, 0.6, e.y, { count: 4, size: 0.4, grow: 1.6, color: 0x4a4a4e, alpha: 0.6, life: 2.2 });
   }
 
   ring(x, y, z, radius = 1.5, life = 0.45, color = 0xfff0d0, alpha = 0.7, additive = false) {

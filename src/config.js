@@ -332,6 +332,28 @@ export const CONFIG = {
   // apart. `on: false` leaves them out.
   power: { on: true, need: 14, bossShare: 0.25 },
 
+  // Storms and night sieges (see weather.js). Eras from `twoFrom` on have their
+  // first special round in round 2 and, with chance `second`, another in round
+  // 3 or 4; earlier eras have one, in round 2 (chance `early`) or 3.
+  // `wind` is how hard it blows, in tiles a shot drifts per second of flight,
+  // eased by `touchWind` for fingers. In a storm ships sail at `shipSpeed` of
+  // their pace, miss `miss` more often, and missiles lock at `lockScale` of
+  // their range. Lightning falls every few seconds and strikes a ship with
+  // chance `hits`. At night a ship shows fully within `clear` tiles of land and
+  // is only a faint shape past `dark`; a shot that lands lights up `burst`
+  // tiles around it for `burstSecs`. `on: false` keeps every round clear.
+  weather: {
+    on: true,
+    twoFrom: 3,
+    early: 0.65,
+    second: 0.6,
+    wind: [0.6, 1.1],
+    touchWind: 0.6,
+    storm: { shipSpeed: 0.75, miss: 0.2, lockScale: 0.6 },
+    lightning: { first: [3, 6], every: [6, 9], hits: 0.5, damage: 2 },
+    night: { clear: 3.5, dark: 7, damaged: 0.8, burst: 4.5, burstSecs: 3 },
+  },
+
   // What the bosses share (see bosses.js). Each era's own is in eras[].boss:
   // `hits` to sink it, `attack`/`weak`/`short` say how it fights, `range` is how
   // far its attack carries, `shots` and `gap` its shells and the seconds

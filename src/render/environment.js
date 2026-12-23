@@ -60,6 +60,26 @@ export const ERA_LIGHT = [
   { elev: 20, azim: 70, sun: 0xffb98a, sunI: 2.7, hemiSky: 0x8fa6c8, hemiGround: 0x3e4438, hemiI: 0.6, zenith: 0x3f5f92, ground: 0x3a4038, fog: 0x8d9cb4, exposure: 1.0, env: 0.9, sat: 1.0, tint: [0.97, 0.98, 1.05] },
 ];
 
+// What a storm and a night siege turn each era's light toward. Night is kept
+// bright enough to play by on a phone outdoors. The moon stands where the sun
+// did, so shadows don't swing round.
+export const STORM_LIGHT = { sun: 0xb0bcc8, sunI: 0.75, hemiSky: 0x94a2b0, hemiGround: 0x4a4e4c, hemiI: 0.95, zenith: 0x3c4650, ground: 0x3a4240, fog: 0x66727c, exposure: 0.95, env: 0.5, sat: 0.82, tint: [0.95, 1.0, 1.04], glow: 0 };
+export const NIGHT_LIGHT = { sun: 0xa8c4ff, sunI: 1.15, hemiSky: 0x6f90d8, hemiGround: 0x2c3440, hemiI: 0.7, zenith: 0x0c1834, ground: 0x141c28, fog: 0x1e3050, exposure: 1.0, env: 0.2, sat: 0.9, tint: [0.92, 0.98, 1.1], glow: 0.35 };
+
+const COLORS = ['sun', 'hemiSky', 'hemiGround', 'zenith', 'ground', 'fog'];
+const LEVELS = ['sunI', 'hemiI', 'exposure', 'env', 'sat', 'glow'];
+
+// `L` with `storm` and `night` (0..1 each) worked in. Colors come out as
+// THREE.Color.
+export function weatherLight(L, storm, night) {
+  const out = {};
+  for (const k of COLORS) out[k] = new THREE.Color(L[k]).lerp(new THREE.Color(STORM_LIGHT[k]), storm).lerp(new THREE.Color(NIGHT_LIGHT[k]), night);
+  const mix = (a, b, c) => { const s = a + (b - a) * storm; return s + (c - s) * night; };
+  for (const k of LEVELS) out[k] = mix(L[k] ?? 1, STORM_LIGHT[k], NIGHT_LIGHT[k]);
+  out.tint = L.tint.map((v, i) => mix(v, STORM_LIGHT.tint[i], NIGHT_LIGHT.tint[i]));
+  return out;
+}
+
 export function eraLight(stage) {
   return ERA_LIGHT[Math.min(Math.max(stage, 1), ERA_LIGHT.length) - 1];
 }
@@ -130,5 +150,33 @@ export class Environment {
     this.scene.environmentIntensity = L.env;
     this.scene.fog.color.setHex(L.fog);
     this.renderer.toneMappingExposure = L.exposure;
+    this.sky.material.uniforms.sunGlow.value = 1;
+    this.weatherKey = '0 0 0';
+  }
+
+  // Turns the era's light toward a storm or a night, 0..1 each; `flash` is
+  // lightning. Returns the light to grade by if anything changed. The baked
+  // sky reflections stay the era's own, dimmed.
+  setWeather(storm, night, flash) {
+    const key = `${storm.toFixed(3)} ${night.toFixed(3)} ${flash.toFixed(3)}`;
+    if (key === this.weatherKey) return null;
+    this.weatherKey = key;
+    const W = weatherLight(this.current, storm, night);
+    const pale = new THREE.Color(0xc4d4ee);
+    const u = this.sky.material.uniforms;
+    u.zenith.value.copy(W.zenith).lerp(pale, flash * 0.28);
+    u.horizon.value.copy(W.fog).lerp(pale, flash * 0.4);
+    u.ground.value.copy(W.ground);
+    u.sunColor.value.copy(W.sun);
+    u.sunGlow.value = W.glow;
+    this.scene.fog.color.copy(u.horizon.value);
+    this.sun.color.copy(W.sun);
+    this.sun.intensity = W.sunI;
+    this.hemi.color.copy(W.hemiSky);
+    this.hemi.groundColor.copy(W.hemiGround);
+    this.hemi.intensity = W.hemiI + flash * 1.3;
+    this.scene.environmentIntensity = W.env;
+    this.renderer.toneMappingExposure = W.exposure;
+    return W;
   }
 }

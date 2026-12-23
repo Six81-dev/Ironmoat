@@ -105,6 +105,9 @@ export class SoundDirector {
           else if (ev.big && game.stage >= 3) s.explosion(0.8, p.pan, p.vol);
           else s.enemyImpact(era, ev.water, false, p.pan, p.vol * 0.85);
           break;
+        case 'lightning':
+          s.thunder(ev.ship !== null, p.pan);
+          break;
         case 'shipHit':
           s.shipHit(game.stage, p.pan, p.vol);
           break;
@@ -190,7 +193,9 @@ export class SoundDirector {
       this.enemyShots(game);
       this.countdown(game);
     }
-    this.amb.update({ siege: !!game && playing && game.phase === 'siege' && !game.warning, era: game ? game.era.id : 'catapult' });
+    const sky = game && playing && (game.phase === 'arm' || game.phase === 'siege') ? game.sky.kind : 'clear';
+    const near = game && game.phase === 'siege' ? 1 : 0.4;
+    this.amb.update({ storm: sky === 'storm' ? near : 0, night: sky === 'night' ? near : 0, siege: !!game && playing && game.phase === 'siege' && !game.warning, era: game ? game.era.id : 'catapult' });
     this.music.update();
   }
 

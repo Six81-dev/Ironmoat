@@ -80,6 +80,12 @@ b { font-weight: 600; }
 @media (max-height: 500px) { .subbar > div { font-size: 12px; } }
 #stat-extra { color: var(--gold-hi); font-variant-numeric: tabular-nums; }
 
+/* The forecast, and the wind as it blows across the screen. */
+.subbar > #weather.hidden { display: none; }
+#weather { display: flex; align-items: center; gap: 6px; color: #cfeaff; }
+#wind-arrow { width: 16px; height: 16px; flex: none; fill: #9fe8ff; }
+#wind-arrow.strong { width: 20px; height: 20px; margin: -2px 0; }
+
 /* The boss: name, what is left of it, and what it is doing. */
 #boss-bar { width: min(420px, calc(100vw - 24px)); margin: 6px auto 0; padding: 6px 14px 7px; border-radius: 10px; border-color: rgba(255, 106, 85, 0.55); }
 .boss-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }

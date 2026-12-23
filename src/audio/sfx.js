@@ -190,6 +190,22 @@ export class Sfx {
     if (size > 0.6) e.duckMusic(0.35 * size, 0.2);
   }
 
+  // Thunder: a crack if it is near, then a long roll that comes a moment
+  // after the light.
+  thunder(near = false, pan = 0) {
+    const e = this.e;
+    const v = this.out({ pan, gain: near ? 0.9 : 0.6, verb: 0.7, life: 6 });
+    if (!v) return;
+    const t = e.now + (near ? 0.12 : 0.7);
+    if (near) {
+      noise(e, v, t, { type: 'highpass', f0: 1200, dur: 0.18, peak: 0.6 });
+      grains(e, v, t, { count: 10, span: 0.3, f: 2600, spread: 1, peak: 0.4 });
+    }
+    noise(e, v, t, { type: 'lowpass', f0: near ? 900 : 380, f1: 70, a: 0.08, dur: 3.6, peak: 1.1, buf: 'brown' });
+    for (let k = 1; k < 5; k++) noise(e, v, t + k * 0.42 + Math.random() * 0.25, { type: 'lowpass', f0: 260, f1: 60, a: 0.12, dur: 0.9, peak: 0.9 / k, buf: 'brown' });
+    tone(e, v, t, { f0: 52, f1: 30, a: 0.05, dur: 1.8, peak: 0.5 });
+  }
+
   // A stone or ball hitting ground or masonry.
   crunch(pan = 0, vol = 1, heavy = false) {
     const e = this.e;

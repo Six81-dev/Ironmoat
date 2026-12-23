@@ -2,6 +2,7 @@ import { PHASE } from './game.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT } from './eras.js';
 import { SIDES } from './coasts.js';
+import { STORM, NIGHT } from './weather.js';
 import { weakSpots } from './bosses.js';
 import { artUrl, setBackdrop, preload, PHASE_ART, TOAST_ICONS, toastIcon, TIPS, tipSeen, markTip } from './art.js';
 
@@ -71,13 +72,36 @@ function sideWarning(game, screenWay) {
     .join(' · ');
 }
 
+// What the forecast says of a round's weather, for the banner before Arm.
+function forecastLine(game) {
+  if (game.sky.kind === STORM) return game.weapon.homing ? 'Storm: missiles lock from closer' : 'Storm: wind will push your shots';
+  if (game.sky.kind === NIGHT) return 'Night siege: your fire lights the sea';
+  return '';
+}
+
+// The weather notice under the top bar: what is here, or what is coming.
+export function weatherNote(game) {
+  const { sky } = game;
+  if (game.phase === PHASE.MEND) {
+    const next = game.nextSky.kind;
+    return next === STORM ? 'Next round: storm' : next === NIGHT ? 'Next round: night siege' : '';
+  }
+  if (game.phase !== PHASE.ARM && game.phase !== PHASE.SIEGE) return '';
+  const coming = game.phase === PHASE.ARM;
+  if (sky.kind === NIGHT) return coming ? 'Forecast: night siege' : 'Night siege';
+  if (sky.kind !== STORM) return '';
+  const lead = coming ? 'Forecast: storm' : 'Storm';
+  if (game.weapon.homing) return `${lead} · shorter missile lock`;
+  return `${lead} · ${sky.wind.strong ? 'strong' : 'fresh'} wind`;
+}
+
 // Banner text for the start of a timed phase: `name` for the countdown,
 // `go` once it begins, and a one-line `sub` saying what to do.
-function phaseBanner(phase, game, screenWay) {
+export function phaseBanner(phase, game, screenWay) {
   switch (phase) {
     case PHASE.ARM: {
       const what = game.armLeft === 1 ? game.era.weapon.toLowerCase() : game.era.plural.toLowerCase();
-      return { name: 'Arm', go: 'Arm', sub: sideWarning(game, screenWay) || `${game.armLeft} ${what} to place` };
+      return { name: 'Arm', go: 'Arm', sub: forecastLine(game) || sideWarning(game, screenWay) || `${game.armLeft} ${what} to place` };
     }
     case PHASE.SIEGE:
       return { name: 'Siege', go: 'Siege!', sub: 'Fire on the fleet' };
@@ -152,6 +176,9 @@ export class UI {
       wave: $('stat-wave'),
       keeps: $('stat-keeps'),
       extra: $('stat-extra'),
+      weather: $('weather'),
+      weatherText: $('weather-text'),
+      windArrow: $('wind-arrow'),
       pieces: $('pieces'),
       cur: $('piece-current'),
       stonesLabel: $('stones-label'),
@@ -640,6 +667,7 @@ export class UI {
       extra = bits.join(' · ');
     }
     this.el.extra.textContent = extra;
+    this.updateWeather(game);
     this.updateBoss(game);
     this.updatePower(game);
 
@@ -667,6 +695,19 @@ export class UI {
       this.bannerTimer -= dt;
       if (this.bannerTimer <= 0) this.el.banner.classList.add('fade');
     }
+  }
+
+  // The forecast or the weather, with an arrow for the wind as it blows
+  // across the screen (`this.screenAngle` is set by main.js).
+  updateWeather(game) {
+    const note = weatherNote(game);
+    this.el.weather.classList.toggle('hidden', !note);
+    if (!note) return;
+    if (this.el.weatherText.textContent !== note) this.el.weatherText.textContent = note;
+    const wind = game.phase !== PHASE.MEND && !game.weapon.homing ? game.sky.wind : null;
+    this.el.windArrow.classList.toggle('hidden', !wind);
+    this.el.windArrow.classList.toggle('strong', !!wind?.strong);
+    if (wind && this.screenAngle) this.el.windArrow.style.transform = `rotate(${this.screenAngle(wind.x, wind.y).toFixed(2)}rad)`;
   }
 
   // The power button. `this.aiming` is set by main.js from the input.

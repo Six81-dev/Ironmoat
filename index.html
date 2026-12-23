@@ -52,6 +52,7 @@
       <div class="subbar">
         <div id="phase-hint"></div>
         <div id="stat-extra"></div>
+        <div id="weather" class="hidden"><svg id="wind-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h10V5l8 7-8 7v-4.5H3z"/></svg><span id="weather-text"></span></div>
       </div>
       <div id="boss-bar" class="hidden panel">
         <div class="boss-row"><b id="boss-name"></b><span id="boss-hits"></span></div>
@@ -115,7 +116,7 @@
         <ol class="how">
           <li><b>Muster:</b> pick a home keep. A starter wall goes up around it.</li>
           <li><b>Arm:</b> place weapons on your claimed (blue) land.</li>
-          <li><b>Siege:</b> aim and click (or tap) to fire. Shots arc, so lead the ships. Sinking ships charges a special power.</li>
+          <li><b>Siege:</b> aim and click (or tap) to fire. Shots arc, so lead the ships. Sinking ships charges a special power. Some rounds bring a storm or fall at night; the forecast warns you.</li>
           <li><b>Mend:</b> lay stone pieces to close breaches. Stones are limited (spares score a bonus), and stone that walls in nothing crumbles. Only fully walled keeps count.</li>
         </ol>
         <p class="small touch-only portrait-only">Tip: turn your phone sideways for a bigger view.</p>
@@ -128,6 +129,7 @@
         <ol id="title-scores" class="scores"></ol>
         <div class="quality-row small">Graphics <span id="quality-select"></span></div>
         <div class="quality-row small">Cinematics <span class="cine-select"></span></div>
+        <div class="quality-row small">Lightning flashes <span class="flash-select"></span></div>
         <h3>Sound</h3>
         <div id="sound-title" class="sound-panel small"></div>
       </div>
@@ -162,7 +164,7 @@
       </div>
     </div>
 
-    <div id="pause-screen" class="overlay hidden"><div class="card narrow"><h1>Paused</h1><p class="tag"><span class="mouse-only">Press P to resume</span><span class="touch-only">Tap to resume</span></p><div id="sound-pause" class="sound-panel small"></div><div class="quality-row small">Cinematics <span class="cine-select"></span></div></div></div>
+    <div id="pause-screen" class="overlay hidden"><div class="card narrow"><h1>Paused</h1><p class="tag"><span class="mouse-only">Press P to resume</span><span class="touch-only">Tap to resume</span></p><div id="sound-pause" class="sound-panel small"></div><div class="quality-row small">Cinematics <span class="cine-select"></span></div><div class="quality-row small">Lightning flashes <span class="flash-select"></span></div></div></div>
 
     <button id="sound-btn" class="sound-btn" aria-label="Mute sound"></button>
 

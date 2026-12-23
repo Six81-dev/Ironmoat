@@ -365,7 +365,7 @@ export function updateBoss(game, s, dt) {
     const next = b.path[0];
     if (next) {
       const d = Math.hypot(next[0] - s.x, next[1] - s.y);
-      const step = Math.min(d, s.speed * dt);
+      const step = Math.min(d, s.speed * game.shipPace * dt);
       if (d > 1e-3) {
         s.hx = (next[0] - s.x) / d;
         s.hy = (next[1] - s.y) / d;

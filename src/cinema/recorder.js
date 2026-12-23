@@ -184,6 +184,7 @@ export class Recorder {
     const projectiles = [];
     for (const s of this.shots.values()) if (time >= s.fired && time < s.land) projectiles.push(this.shotAt(s.id, time));
     return standIn(this.game, {
+      replaying: true, // the Siege, whatever phase the game has reached
       ships: this.shipsAt(time),
       sappers: a.sappers,
       emplacements: a.emplacements,
