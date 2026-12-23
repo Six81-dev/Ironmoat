@@ -580,6 +580,66 @@ export function makeWeapon(kind) {
   return { group: g, turret: find('turret'), ...KINDS[k].rig(find) };
 }
 
+// ---- upgrades -------------------------------------------------------------
+
+// What a stage's upgrade adds to each weapon, on the landward side.
+const KITS = {
+  // Loads laid out ready.
+  crews(g) {
+    keg(g, 0.13, 0.3, 0.8, TOP, 0.8);
+    keg(g, 0.13, 0.3, 0.52, TOP, 0.86);
+    shotPile(g, 0.085, -0.78, TOP, 0.8);
+  },
+  // One great shot in a cradle.
+  heavy(g) {
+    beam(g, 0.5, 0.08, 0.1, 0.74, TOP + 0.04, 0.68);
+    beam(g, 0.5, 0.08, 0.1, 0.74, TOP + 0.04, 0.9);
+    g.add(part(new THREE.SphereGeometry(0.22, 16, 12), METAL.iron, 0.74, TOP + 0.26, 0.79));
+    g.add(part(new THREE.TorusGeometry(0.222, 0.024, 6, 20), METAL.brass, 0.74, TOP + 0.26, 0.79));
+  },
+  // Powder with a red warning band.
+  blast(g) {
+    for (const [x, z] of [[0.8, 0.8], [0.5, 0.86], [0.8, 0.5]]) {
+      keg(g, 0.14, 0.34, x, TOP, z);
+      g.add(part(new THREE.CylinderGeometry(0.146, 0.146, 0.08, 14, 1, true), W.stripe, x, TOP + 0.17, z));
+    }
+  },
+  // A ranging mast with a pennant to read the wind by.
+  reach(g) {
+    rod(g, [0.84, TOP, 0.84], [0.84, TOP + 1.7, 0.84], 0.03, TIMBER.pale);
+    g.add(part(new THREE.SphereGeometry(0.06, 10, 8), METAL.brass, 0.84, TOP + 1.74, 0.84));
+    const flag = new THREE.BufferGeometry();
+    flag.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0.3, 0, 0.55, 0.15, 0, 0, 0.3, 0, 0, 0, 0, 0.55, 0.15, 0], 3));
+    flag.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 0, 1, 1, 0.5, 0, 1, 0, 0, 1, 0.5], 2));
+    flag.computeVertexNormals();
+    g.add(part(flag, METAL.brass, 0.84, TOP + 1.36, 0.84));
+  },
+  // Sandbags all along the seaward side.
+  braced(g) {
+    const bag = new THREE.CapsuleGeometry(0.105, 0.2, 3, 8).rotateZ(Math.PI / 2);
+    for (const [row, n] of [[0, 5], [1, 4]]) {
+      for (let k = 0; k < n; k++) g.add(part(bag, W.sandbag, (k - (n - 1) / 2) * 0.37, TOP + 0.09 + row * 0.17, -0.93));
+    }
+    for (const s of [-1, 1]) for (const z of [-0.62, -0.28]) g.add(part(bag.clone().rotateY(Math.PI / 2), W.sandbag, s * 0.93, TOP + 0.09, z));
+  },
+  // Cut stone, stacked for the wall.
+  masons(g) {
+    const block = blockGeometry(0.3, 0.17, 0.2);
+    for (const [x, y, z] of [[0.78, 0, 0.84], [0.45, 0, 0.84], [0.78, 0, 0.6], [0.62, 0.17, 0.8], [0.78, 0.34, 0.8]]) g.add(part(block, MATS.stone, x, TOP + y, z));
+  },
+};
+
+export function makeKit(id) {
+  const key = `kit ${id}`;
+  if (!templates.has(key)) {
+    const g = new THREE.Group();
+    KITS[id](g);
+    mergeByMaterial(g);
+    templates.set(key, g);
+  }
+  return templates.get(key).clone(true);
+}
+
 // ---- projectiles ---------------------------------------------------------
 
 // Elongated shapes are built along +z so they can be pointed with lookAt.

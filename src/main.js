@@ -20,6 +20,7 @@ import { SoundDirector } from './audio/director.js';
 import { Cinema } from './cinema/cinema.js';
 import { CINE_MODES, loadCineMode, saveCineMode } from './cinema/settings.js';
 import { loadFlashes, saveFlashes } from './flashes.js';
+import { showUpgrades, hideUpgrades } from './upgradepick.js';
 import { mountSoundControls } from './audio/controls.js';
 
 const params = new URLSearchParams(location.search);
@@ -129,6 +130,40 @@ tapButton('touch-arm', () => {
 tapButton('power-btn', () => {
   if (!cinema.playing && !paused) input.togglePower();
 });
+// The upgrade cards. They come up by themselves once a stage, and the button
+// brings them back.
+let upgradesShown = null; // the game they last came up for
+function openUpgrades() {
+  if (cinema.playing || paused || !game.chooseUpgrade(true)) return;
+  upgradesShown = game;
+  showUpgrades(game, { onPick: closeUpgrades, onSkip: () => closeUpgrades() });
+}
+function closeUpgrades(id = null) {
+  hideUpgrades();
+  if (id) game.takeUpgrade(id);
+  game.chooseUpgrade(false);
+}
+tapButton('upgrade-btn', openUpgrades);
+window.addEventListener(
+  'keydown',
+  (e) => {
+    const k = e.key.toLowerCase();
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !input.enabled) return;
+    if (!game.choosing) {
+      if (k === 'u') openUpgrades();
+      return;
+    }
+    // Only the cards listen while they are up. Tab, Enter and Space still work them.
+    if (k === 'm' || k === 'tab' || k === ' ' || k === 'enter') {
+      if (k !== 'm') e.stopImmediatePropagation();
+      return;
+    }
+    e.stopImmediatePropagation();
+    if (k === 'u' || k === 'escape') closeUpgrades();
+    else if (game.upgrade.cards[Number(k) - 1]) closeUpgrades(game.upgrade.cards[Number(k) - 1]);
+  },
+  true,
+);
 tapButton('touch-pause', () => {
   if (input.enabled) togglePause();
 });
@@ -222,6 +257,7 @@ function startStage({ stage, score, retry = false, seed, coast }) {
   game = new Game({ seed, stage, score, retry, touch, coast });
   overShown = false;
   paused = false;
+  hideUpgrades();
   cinema.setGame(game);
   view.setGame(game);
   input.setGame(game);
@@ -351,6 +387,7 @@ function frame(now) {
   view.handleEvents(events);
   ui.handleEvents(events, game);
   sound.handleEvents(events, game);
+  if (upgradesShown !== game && events.some((e) => e.type === 'phaseStart') && game.upgradeReady) openUpgrades();
   input.refresh();
   view.update(paused ? 0 : Math.min(dt, 0.1) * cinema.rate, input.state);
   ui.aiming = input.aiming;

@@ -454,6 +454,11 @@ export class Effects {
       this.explosion(e.x, e.water ? WATER_Y : ground, e.y, 1.3, { water: e.water });
       return;
     }
+    if (e.heavy) {
+      const y = e.water ? WATER_Y : ground;
+      this.ring(e.x, y + 0.08, e.y, 2, 0.45, 0xffd080, 0.8);
+      this.sparks(e.x, y + 0.3, e.y, { count: 14, speed: 4, life: 0.7 });
+    }
     const gun = ['cannon', 'mortar', 'artillery', 'missile'].includes(e.kind);
     if (e.owner === 'player' && gun) {
       const scale = e.kind === 'mortar' ? 1.25 : e.kind === 'missile' ? 1.35 : e.kind === 'artillery' ? 1 : 0.8;

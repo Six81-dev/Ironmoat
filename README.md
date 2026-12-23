@@ -167,6 +167,23 @@ Lightning is a single soft swell of light, never a flicker. **Lightning
 flashes** on the title and pause cards turns the glow off; it starts off on
 devices set to reduce motion.
 
+### Weapon upgrades
+
+Once per stage, from the second Arm on, you can give up one weapon placement
+for an upgrade (`src/upgrades.js`, numbers in `upgrades` in `src/config.js`).
+Three cards are dealt from the map's seed, so waiting a round or retrying
+doesn't change them. The Arm clock waits while you choose, and the upgrade
+lasts until the stage ends.
+
+| Upgrade | What it does |
+| --- | --- |
+| Quick crews | Weapons are ready to fire again 25% sooner |
+| Heavy shot | Every fourth shot does 1 more damage |
+| Wide blast | A bigger splash on every hit |
+| Long reach | 4 tiles more range (not offered in eras V and VI, which reach far enough) |
+| Braced mounts | Weapons take 2 more hits |
+| Master masons | 3 more stones every Mend |
+
 ## How a stage plays
 
 1. **Muster.** Click a keep to make it your home keep. A starter wall is raised around it.
@@ -263,6 +280,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | Right click or R | Rotate stone piece |
 | Space | Drop stone piece |
 | F | Aim the special power; F or Esc again puts it away |
+| U | Bring up the upgrade cards during Arm; 1 to 3 picks one |
 | Enter | End Arm early |
 | Middle drag / wheel | Orbit / zoom the camera |
 | P or Esc | Pause |
@@ -279,6 +297,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/pieces.js` | Stone piece shapes and rotation |
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
 | `src/bosses.js`, `src/powers.js` | Rules for the bosses and the special powers |
+| `src/upgrades.js`, `src/upgradepick.js` | Rules for the weapon upgrades, and their cards |
 | `src/weather.js` | Rules for storms and night sieges, and which rounds get them |
 | `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |

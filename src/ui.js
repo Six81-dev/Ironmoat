@@ -3,6 +3,8 @@ import { CONFIG } from './config.js';
 import { STAGE_COUNT } from './eras.js';
 import { SIDES } from './coasts.js';
 import { STORM, NIGHT } from './weather.js';
+import { UPGRADES } from './upgrades.js';
+import { upgradeIcon } from './upgradepick.js';
 import { weakSpots } from './bosses.js';
 import { artUrl, setBackdrop, preload, PHASE_ART, TOAST_ICONS, toastIcon, TIPS, tipSeen, markTip } from './art.js';
 
@@ -179,6 +181,8 @@ export class UI {
       weather: $('weather'),
       weatherText: $('weather-text'),
       windArrow: $('wind-arrow'),
+      upgradeBtn: $('upgrade-btn'),
+      upgradeChip: $('upgrade-chip'),
       pieces: $('pieces'),
       cur: $('piece-current'),
       stonesLabel: $('stones-label'),
@@ -539,8 +543,8 @@ export class UI {
           if (b) this.banner(b.go, b.sub, 1.2, { strip: e.phase });
           this.warnShown = 0;
           this.phaseTip(e.phase, game);
-          if (e.phase === PHASE.MEND && game.stonesBonus > 0) {
-            const n = game.stonesBonus;
+          if (e.phase === PHASE.MEND && game.stonesForKeeps > 0) {
+            const n = game.stonesForKeeps;
             const secs = game.phaseLength - game.cfg.timers.mend;
             this.toast(`Keeps to claim: +${n} stones${secs > 0 ? `, +${secs}s` : ''}`, 'good', TOAST_ICONS.homeChosen);
           }
@@ -570,6 +574,9 @@ export class UI {
           break;
         case 'powerReady':
           this.toast(`${game.era.power.name} ready! ${this.touch ? 'Tap the gold button' : 'Press F'}`, 'good');
+          break;
+        case 'upgrade':
+          this.toast(`${UPGRADES[e.id].name} until the stage ends`, 'good');
           break;
         case 'power':
           this.toast(`${game.era.power.name}!`, 'good');
@@ -670,6 +677,7 @@ export class UI {
     this.updateWeather(game);
     this.updateBoss(game);
     this.updatePower(game);
+    this.updateUpgrade(game);
 
     const mend = game.phase === PHASE.MEND && game.piece;
     this.el.pieces.classList.toggle('hidden', !mend);
@@ -708,6 +716,22 @@ export class UI {
     this.el.windArrow.classList.toggle('hidden', !wind);
     this.el.windArrow.classList.toggle('strong', !!wind?.strong);
     if (wind && this.screenAngle) this.el.windArrow.style.transform = `rotate(${this.screenAngle(wind.x, wind.y).toFixed(2)}rad)`;
+  }
+
+  // The button that brings the cards back, and a chip for the one picked.
+  updateUpgrade(game) {
+    this.el.upgradeBtn.classList.toggle('hidden', !game.upgradeReady || game.choosing);
+    const { taken } = game.upgrade;
+    const chip = this.el.upgradeChip;
+    chip.classList.toggle('hidden', !taken || game.phase === PHASE.OVER);
+    if (!taken) return;
+    const now = game.phase === PHASE.SIEGE && game.heavyShot();
+    const text = now ? 'Heavy shot next' : UPGRADES[taken].name;
+    if (chip.dataset.text !== text) {
+      chip.dataset.text = text;
+      chip.innerHTML = `${upgradeIcon(taken)}${text}`;
+      chip.classList.toggle('now', now);
+    }
   }
 
   // The power button. `this.aiming` is set by main.js from the input.

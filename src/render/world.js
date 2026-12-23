@@ -12,7 +12,7 @@ import {
   mat,
 } from './models.js';
 import { clonePbr } from './materials.js';
-import { makeWeapon, prewarmWeapon, makeProjectile } from './weapons.js';
+import { makeWeapon, makeKit, prewarmWeapon, makeProjectile } from './weapons.js';
 import { makeSapper, animateSapper } from './troops.js';
 import { makeShip, animateShip, prewarmFleet } from './fleet.js';
 import { makeBossShip, BossMarks, strikeMarks } from './bosses.js';
@@ -896,6 +896,10 @@ export class WorldView {
         this.root.add(v.group);
         this.emplViews.set(e.id, v);
       }
+      if (g.upgrade.taken && v.kit !== g.upgrade.taken) {
+        v.kit = g.upgrade.taken;
+        v.group.add(makeKit(v.kit));
+      }
       const target = -e.facing;
       let d = target - v.turret.rotation.y;
       d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -1127,6 +1131,7 @@ export class WorldView {
       if (!m) {
         m = makeProjectile(p.kind, p.owner);
         if (p.big) m.scale.setScalar(p.kind === 'missile' ? 1.3 : 2);
+        if (p.heavy) m.scale.setScalar(1.55);
         m.userData.last = null;
         this.root.add(m);
         this.projViews.set(p.id, m);
@@ -1155,6 +1160,7 @@ export class WorldView {
           for (let k = 0; k < n; k++) {
             last.addScaledVector(dir, step);
             this.effects.trail(p.kind, p.owner, last.x, last.y, last.z);
+            if (p.heavy) this.effects.glow(last.x, last.y, last.z, 0.3, 0.35, 0xffb040, 1.4);
           }
         }
       }
@@ -1309,6 +1315,9 @@ export class WorldView {
         case 'emplHit':
           fx.explosion(e.x, gy(e.x, e.y) + 0.3, e.y, 0.6);
           fx.debris.spawn('wood', e.x, 0.6, e.y, { count: 4, speed: 2.5, up: 3.5, size: 0.12, color: 0xc89a6a });
+          break;
+        case 'upgrade':
+          for (const o of this.game.emplacements) fx.dust(o.x + 1, gy(o.x + 1, o.y + 1) + 0.05, o.y + 1, { count: 6, size: 0.35, color: 0xe8c878, life: 1, speed: 1.5, alpha: 0.5 });
           break;
         case 'emplPlaced':
           fx.dust(e.x, gy(e.x, e.y) + 0.05, e.y, { count: 8, size: 0.4, color: 0xc0b49c, life: 1.2, speed: 1.8, alpha: 0.5 });
