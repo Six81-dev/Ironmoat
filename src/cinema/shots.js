@@ -6,18 +6,18 @@ import { shotWorks } from './sight.js';
 // { pos, target, fov, focus, blur } with `focus` the distance kept sharp and
 // `blur` (0..1) how soft the rest goes. A film is a list of shots. Nothing here changes the game.
 
-const lerp = (a, b, k) => a + (b - a) * k;
-const mix = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
-const ease = (t) => t * t * (3 - 2 * t);
+export const lerp = (a, b, k) => a + (b - a) * k;
+export const mix = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+export const ease = (t) => t * t * (3 - 2 * t);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const unit = (dx, dz) => {
+export const unit = (dx, dz) => {
   const l = Math.hypot(dx, dz) || 1;
   return [dx / l, dz / l];
 };
-const cut = (pos, target, fov, subject = target, blur = 0.7) => ({ pos, target, fov, focus: dist(pos, subject), blur });
+export const cut = (pos, target, fov, subject = target, blur = 0.7) => ({ pos, target, fov, focus: dist(pos, subject), blur });
 
 // The first candidate that has a clear view, or null.
-function firstClear(sight, candidates) {
+export function firstClear(sight, candidates) {
   for (const make of candidates) {
     const c = make();
     if (shotWorks(sight, c.shot, c.subject) && (!c.ok || c.ok(c.shot))) return c.shot;

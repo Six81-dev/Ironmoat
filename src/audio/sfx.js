@@ -451,6 +451,18 @@ export class Sfx {
     noise(this.e, v, t + 0.2, { buf: 'pink', type: 'bandpass', f0: 260, f1: 700, q: 0.8, a: 1.2, dur: 1.3, peak: 0.22 });
   }
 
+  // Slow motion: a rush of air falling in pitch until the blow lands after
+  // `secs`, then a boom under it with a long tail.
+  slowMotion(secs = 0.9) {
+    const v = this.out({ gain: 0.8, verb: 0.7, life: secs + 3 });
+    if (!v) return;
+    const t = this.e.now + 0.01;
+    noise(this.e, v, t, { buf: 'pink', type: 'bandpass', f0: 1100, f1: 160, q: 1.1, a: secs * 0.7, dur: secs * 1.1, peak: 0.5 });
+    tone(this.e, v, t, { f0: 130, f1: 46, a: secs * 0.6, dur: secs * 1.1, peak: 0.25 });
+    tone(this.e, v, t + secs, { f0: 58, f1: 24, a: 0.01, dur: 2.3, peak: 0.95 });
+    noise(this.e, v, t + secs, { buf: 'brown', type: 'lowpass', f0: 300, f1: 60, a: 0.01, dur: 2, peak: 0.6 });
+  }
+
   // The camera sweeps back to the player: a rush of air.
   filmClose() {
     const v = this.out({ gain: 0.5, verb: 0.3, life: 1.6 });

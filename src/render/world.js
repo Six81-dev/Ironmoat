@@ -26,6 +26,7 @@ import { quality } from './quality.js';
 
 import { KEEP } from './keep.js';
 import { coreGeometry, sideGeometry, postGeometry, turretGeometry, wallParts } from './walls.js';
+import { flightPoint } from './flight.js';
 import { ResolutionGovernor } from './resolution.js';
 
 const NO_SHIFT = [0, 0];
@@ -139,6 +140,7 @@ export class WorldView {
     this.glide = null;
     this.film = null; // the camera of a film in progress (see beginFilm)
     this.filmHome = null;
+    this.realGame = null; // the game itself, while a film shows a stand-in
     this.shipShift = new Map(); // ship id -> [dx, dz] drawn away from its real place
     this.flagRaise = null; // { id, k } while a won keep's flag goes up
     this.resize();
@@ -276,6 +278,28 @@ export class WorldView {
     this.filmHome = this.currentView();
     this.film = {};
     this.controls.enabled = false;
+    this.effects.close = true;
+  }
+
+  // Draws `game` (a stand-in, see cinema/recorder.js) in place of the real
+  // one until the film ends. A `cut` is a jump in time: ships, shots, troops
+  // and smoke start afresh from it.
+  showGame(game, cut = false) {
+    this.realGame ||= this.game;
+    this.game = game;
+    if (cut) this.cutPending = true;
+  }
+
+  clearActors() {
+    for (const views of [this.emplViews, this.shipViews, this.sapperViews]) {
+      for (const v of views.values()) this.root.remove(v.group);
+      views.clear();
+    }
+    for (const m of this.projViews.values()) this.root.remove(m);
+    this.projViews.clear();
+    this.effects.hideAll();
+    this.shake = 0;
+    this.cutPending = false;
   }
 
   // Places the film camera: { pos, target, fov, focus, blur }. Upright screens get
@@ -299,6 +323,12 @@ export class WorldView {
     this.film = null;
     this.filmHome = null;
     this.controls.enabled = true;
+    this.effects.close = false;
+    if (this.realGame) {
+      this.game = this.realGame;
+      this.realGame = null;
+      this.cutPending = true;
+    }
     this.setView(home);
     this.syncTopDown();
     const to = this.glide ? this.glide.to : home;
@@ -633,6 +663,7 @@ export class WorldView {
   // ---- per-frame sync ----------------------------------------------------
 
   update(dt, ui) {
+    if (this.cutPending) this.clearActors();
     const g = this.game;
     this.time += dt;
     if (this.film) this.applyFilm();
@@ -937,13 +968,7 @@ export class WorldView {
   }
 
   projectilePos(p, t, out) {
-    const g = this.game;
-    const endY = g.waterAt(p.x1, p.y1) ? WATER_Y : this.heightAt(p.x1, p.y1) + 0.2;
-    return out.set(
-      p.x0 + (p.x1 - p.x0) * t,
-      p.z0 * (1 - t) + endY * t + 4 * p.apex * t * (1 - t),
-      p.y0 + (p.y1 - p.y0) * t,
-    );
+    return out.set(...flightPoint(p, t, this.game, this.heightAt));
   }
 
   syncProjectiles() {

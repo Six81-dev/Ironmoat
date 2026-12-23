@@ -705,7 +705,7 @@ export class Game {
     const w = this.weapon;
     const damage = p.damage ?? w.damage;
     const water = this.waterAt(p.x1, p.y1);
-    this.emit('impact', { owner: 'player', kind: p.kind || this.era.id, x: p.x1, y: p.y1, water, splash: w.splash });
+    this.emit('impact', { shot: p.id, owner: 'player', kind: p.kind || this.era.id, x: p.x1, y: p.y1, water, splash: w.splash });
     // Ships are hit within the splash plus half a hull; on touch screens a
     // little more, since a fingertip can't aim as finely as a mouse.
     const reach = w.splash + 0.45 + (this.cfg.touchPlay ? this.cfg.touch?.hitAssist || 0 : 0);
@@ -744,7 +744,7 @@ export class Game {
     const tx = Math.floor(p.x1);
     const ty = Math.floor(p.y1);
     const water = this.waterAt(p.x1, p.y1);
-    this.emit('impact', { owner: 'enemy', x: p.x1, y: p.y1, water });
+    this.emit('impact', { shot: p.id, owner: 'enemy', x: p.x1, y: p.y1, water });
     if (!this.inBounds(tx, ty)) return;
     const i = this.idx(tx, ty);
     const burnable = p.scorch && (this.map.terrain[i] === T.LAND || this.map.terrain[i] === T.SAND);

@@ -181,6 +181,7 @@ export class Effects {
     this.debris = new Debris(scene, q.debris, q.shadows > 1024);
     this.flashes = new Flashes(scene, q.post ? 3 : 0);
     this.water = null;
+    this.close = false; // a film camera is near: blasts must not white it out
     this.groundAt = () => 0;
     this.debris.onSplash = (x, z, s) => this.smallSplash(x, z, s * 3);
   }
@@ -245,11 +246,13 @@ export class Effects {
 
   splash(x, z, scale = 1) {
     const s = scale;
+    // Up close the spray stays thin enough to see the ship through it.
+    const thin = this.close ? 0.45 : 1;
     for (let i = 0; i < Math.round(14 * s); i++) {
-      this.p.spawn(x, WATER_Y, z, { frame: FRAME.SMOKE, size: 0.16 * s, grow: 0.5 * s, life: 1.0, color: 0xf4faff, alpha: 0.95, vel: [0, rand(3, 6) * Math.sqrt(s), 0], spread: 0.6 * s, spreadY: 0.15, gravity: 10, drag: 0.4, jitter: 0.2 * s });
+      this.p.spawn(x, WATER_Y, z, { frame: FRAME.SMOKE, size: 0.16 * s, grow: 0.5 * s * (this.close ? 0.6 : 1), life: 1.0, color: 0xf4faff, alpha: 0.95 * (this.close ? 0.7 : 1), vel: [0, rand(3, 6) * Math.sqrt(s), 0], spread: 0.6 * s, spreadY: 0.15, gravity: 10, drag: 0.4, jitter: 0.2 * s });
     }
     for (let i = 0; i < Math.round(6 * s); i++) {
-      this.p.spawn(x, WATER_Y + 0.1, z, { frame: FRAME.SMOKE, size: 0.4 * s, grow: 1.3 * s, life: 1.6, color: 0xe8f2f8, alpha: 0.45, vel: [0, 0.6, 0], spread: 0.8 * s, gravity: -0.1, drag: 2, jitter: 0.4 * s });
+      this.p.spawn(x, WATER_Y + 0.1, z, { frame: FRAME.SMOKE, size: 0.4 * s, grow: 1.3 * s, life: 1.6, color: 0xe8f2f8, alpha: 0.45 * thin, vel: [0, 0.6, 0], spread: 0.8 * s, gravity: -0.1, drag: 2, jitter: 0.4 * s });
     }
     this.ring(x, WATER_Y + 0.04, z, 1.4 * s, 0.7, 0xffffff, 0.6);
     this.water?.ripple(x, z, Math.min(1.5, scale));
@@ -257,10 +260,11 @@ export class Effects {
 
   explosion(x, y, z, scale = 1, { water = false } = {}) {
     const s = scale;
-    this.glow(x, y + 0.3 * s, z, 2.2 * s, 0.2, 0xffd9a0, 8);
-    this.flashes.flash(x, y + 0.8, z, 40 * s, 0.3);
+    const dim = this.close ? 0.3 : 1;
+    this.glow(x, y + 0.3 * s, z, 2.2 * s * (this.close ? 0.7 : 1), 0.2, 0xffd9a0, 8 * dim);
+    this.flashes.flash(x, y + 0.8, z, 40 * s * dim, 0.3);
     for (let i = 0; i < Math.round(10 * s); i++) {
-      this.p.spawn(x, y + 0.2, z, { frame: FRAME.FLAME, size: 0.35 * s, grow: 0.9 * s, life: 0.5, color: 0xffe0a0, color2: 0xff3a00, shift: 2, intensity: 4, vel: [0, 1.6 * s, 0], spread: 1.8 * s, spreadY: 0.6, gravity: -1, drag: 4, jitter: 0.3 * s, spin: 2 });
+      this.p.spawn(x, y + 0.2, z, { frame: FRAME.FLAME, size: 0.35 * s, grow: 0.9 * s, life: 0.5, color: 0xffe0a0, color2: 0xff3a00, shift: 2, intensity: 4 * (this.close ? 0.4 : 1), vel: [0, 1.6 * s, 0], spread: 1.8 * s, spreadY: 0.6, gravity: -1, drag: 4, jitter: 0.3 * s, spin: 2 });
     }
     this.sparks(x, y + 0.2, z, { count: Math.round(14 * s), speed: 4 * s });
     this.ring(x, y + 0.06, z, 2.2 * s, 0.35, 0xfff2d8, 0.55);

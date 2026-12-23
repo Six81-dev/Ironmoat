@@ -257,7 +257,7 @@ export class UI {
 
   // Black bars, a caption and, after Mend, the round's score. Notices wait
   // until the film is over.
-  beginFilm(kind, game) {
+  beginFilm(kind, game, caption = null) {
     this.film = { kind, lines: [], total: 0 };
     this.heldToasts = [];
     this.hideTip(true); // tips still waiting belong to the phase just gone
@@ -268,6 +268,7 @@ export class UI {
         : [`${game.heldKeeps().length} of ${game.keeps.length} keeps held`, `Round ${game.round - 1} complete`];
     this.el.cineTitle.textContent = title;
     this.el.cineSub.textContent = sub;
+    if (caption) this.filmCaption(caption, game);
     const m = kind === 'banners' ? game.lastMend : null;
     if (m) {
       const lines = [['Keeps held', m.keepPts], ['Land', m.tilePts], ['Bonus plots', m.bonus], ['Spare stones', m.sparePts]].filter(([, v]) => v > 0);
@@ -298,6 +299,26 @@ export class UI {
     this.el.cine.classList.add('on');
     document.body.classList.add('film');
     this.filmProgress(0);
+  }
+
+  // The words under a replay (see cinema/replay.js).
+  filmCaption(c, game) {
+    const round = `Round ${game.round}`;
+    let title;
+    let sub;
+    if (c.part === 'breach') {
+      title = c.total === 1 ? 'A gap in the walls' : `${c.total} gaps in the walls`;
+      sub = `${round} · Time to mend`;
+    } else if (c.owner === 'enemy') {
+      title = c.weaponLost ? `${game.era.weapon} lost` : c.wall ? 'The wall is breached' : 'The enemy strikes';
+      sub = `${round} · Enemy shot of the round`;
+    } else {
+      const names = c.sunk.map((s) => SHIP_NAMES[s] || 'Ship');
+      title = names.length > 1 ? `${names.length} ships sunk with one shot` : names.length ? `${names[0]} sunk` : c.hit ? 'A solid hit' : 'Sappers stopped';
+      sub = `${round} · Shot of the round · ${c.tiles} tiles`;
+    }
+    this.el.cineTitle.textContent = title;
+    this.el.cineSub.textContent = sub;
   }
 
   // Counts the score up, a line at a time. Returns true each time a new line

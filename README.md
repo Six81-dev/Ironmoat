@@ -140,13 +140,21 @@ High scores are kept in the browser's local storage.
 ## Films between phases
 
 Short films play in the gaps between phases (`src/cinema/`): the fleet sails in
-before each Siege, and the keeps raise their banners, with the round's score,
-before each later Arm. The shots are worked out from where ships, weapons, walls
+before each Siege, the shot of the round is replayed before each Mend, and the
+keeps raise their banners, with the round's score, before each later Arm. The shots are worked out from where ships, weapons, walls
 and keeps really stand; candidates whose view is blocked are passed over. The
 simulation is held still while a film plays, then the countdown runs as the
 camera sweeps back. Any tap or key skips. **Cinematics** on the title and pause
-cards picks Full (5 s), Short (2 s) or Off; devices set to reduce motion start on
+cards picks Full (5 to 7 s), Short (2 s) or Off; devices set to reduce motion start on
 Off. Medium and High quality add depth of field.
+
+For the replay, `recorder.js` keeps the whole Siege as it is played (ships,
+shots, walls and events, 20 frames a second) without touching the game. The best
+hit is picked from it: sinkings first, bigger ships and double sinkings ahead of
+the rest. If nothing was sunk, the enemy's best hit is shown instead. The view
+then draws a stand-in game rebuilt from the recording, in slow motion around the
+blow, and ends on the widest gap still open in the walls. A stage won in its
+Siege ends on the winning round's best shot.
 
 ## Sound
 
