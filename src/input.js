@@ -2,7 +2,7 @@ import { PHASE } from './game.js';
 import { pieceAnchor } from './pieces.js';
 import { CONFIG } from './config.js';
 import { powerAim } from './powers.js';
-import { twoFinger, angleDelta, gestureLive } from './touch.js';
+import { twoFinger, angleDelta, gestureLive, nearRect } from './touch.js';
 
 // Held keys that pan the camera: [right, forward] in screen terms.
 const PAN_KEYS = {
@@ -32,12 +32,15 @@ const PAN_SPEED = 18; // tiles per second at the default zoom
 // floats `dragLiftPx` above the fingertip and follows it, and stays where the
 // finger lifts until Place (or a tap on the stone) drops it. Twist and tilt
 // are off so the view stays top-down. A quick two-finger tap rotates the stone.
+// A tap in the gaps of the D-pad or within `padMarginPx` of it is a missed
+// arrow, so it never drops the stone; drags that start there still work.
 export class Input {
-  constructor(view, { onPause, touchCfg = CONFIG.touch, touch = false } = {}) {
+  constructor(view, { onPause, touchCfg = CONFIG.touch, touch = false, padRect = () => null } = {}) {
     this.view = view;
     this.onPause = onPause;
     this.touchCfg = touchCfg;
     this.touch = touch; // touch-screen play: Mend uses the D-pad
+    this.padRect = padRect; // where the D-pad is on screen (a DOMRect)
     this.pad = null; // touch Mend: centre of the stone in hand, in tiles
     this.padHold = null; // a held D-pad arrow: { dx, dy, wait }
     this.grab = null; // touch Mend: { id, moved } while a finger holds the stone
@@ -346,7 +349,9 @@ export class Input {
     }
     if (this.touches.size > 0 || !g) return;
     if (this.tapOk && !cancelled && this.enabled) {
-      if (grab && this.padActive()) {
+      if (this.padActive() && nearRect(this.padRect(), t.x0, t.y0, this.touchCfg.padMarginPx)) {
+        // A thumb that missed the D-pad: not a drop.
+      } else if (grab && this.padActive()) {
         // A tap on the stone drops it where it is.
         this.placePad();
       } else if (this.padActive()) {

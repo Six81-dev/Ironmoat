@@ -15,10 +15,11 @@ export const CONFIG = {
   // change, as a fraction), `twistStartDeg` and `tiltStartPx` are how far two
   // fingers must pinch, turn or slide up/down together before zoom, rotate or
   // tilt kicks in. A held D-pad arrow repeats every `padRepeatMs` after
-  // `padDelayMs`. In Mend a finger that goes down within `grabPx` of the
+  // `padDelayMs`, and a tap within `padMarginPx` of the pad never drops a
+  // stone. In Mend a finger that goes down within `grabPx` of the
   // stone drags it instead of the map, and the stone floats `dragLiftPx`
   // above the fingertip.
-  touch: { mendBonus: 5, grabPx: 36, dragLiftPx: 72, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3, pinchStart: 0.12, twistStartDeg: 14, tiltStartPx: 22, padDelayMs: 300, padRepeatMs: 110 },
+  touch: { mendBonus: 5, grabPx: 36, dragLiftPx: 72, tapMs: 300, tapSlopPx: 14, hitAssist: 0.3, pinchStart: 0.12, twistStartDeg: 14, tiltStartPx: 22, padDelayMs: 300, padRepeatMs: 110, padMarginPx: 28 },
 
   map: {
     keepCount: 6,

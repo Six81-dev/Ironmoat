@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shapeChanged, twoFinger, angleDelta, gestureLive } from '../src/touch.js';
+import { shapeChanged, twoFinger, angleDelta, gestureLive, nearRect } from '../src/touch.js';
 
 describe('camera re-framing on resize', () => {
   it('re-frames on the first fit and when the phone turns', () => {
@@ -68,5 +68,23 @@ describe('two-finger gesture', () => {
   it('stays on for the rest of the gesture once started', () => {
     const live = gestureLive(at(200, 0), at(260, 0), cfg);
     expect(gestureLive(at(200, 0), at(200, 0), cfg, live).zoom).toBe(true);
+  });
+});
+
+describe('dead zone around the D-pad', () => {
+  const rect = { left: 12, right: 172, top: 600, bottom: 760, width: 160, height: 160 };
+
+  it('covers the pad, its empty corners and the margin, and nothing past it', () => {
+    expect(nearRect(rect, 92, 680, 28)).toBe(true);
+    expect(nearRect(rect, 15, 603, 28)).toBe(true);
+    expect(nearRect(rect, 198, 680, 28)).toBe(true);
+    expect(nearRect(rect, 92, 574, 28)).toBe(true);
+    expect(nearRect(rect, 202, 680, 28)).toBe(false);
+    expect(nearRect(rect, 92, 570, 28)).toBe(false);
+  });
+
+  it('is off while the pad is hidden', () => {
+    expect(nearRect({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 }, 5, 5, 28)).toBe(false);
+    expect(nearRect(null, 5, 5, 28)).toBe(false);
   });
 });

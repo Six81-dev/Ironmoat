@@ -89,7 +89,7 @@ const togglePause = () => {
 // (CONFIG.touch.mendBonus). ?touch forces this on a desktop for testing.
 const touch = isTouchDevice() || params.has('touch');
 document.body.classList.toggle('touch', touch);
-const input = new Input(view, { onPause: togglePause, touch });
+const input = new Input(view, { onPause: togglePause, touch, padRect: () => document.getElementById('dpad').getBoundingClientRect() });
 view.touchTopDown = touch; // touch Mend: straight top-down view
 // Keep the browser's own pinch-zoom and Safari's gesture zoom out of play, so
 // two fingers always reach the map. One-finger scrolling (the title card on a

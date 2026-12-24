@@ -16,6 +16,13 @@ export function shapeChanged(prevAspect, aspect) {
   return Math.abs(aspect / prevAspect - 1) > 0.2;
 }
 
+// True when (x, y) is on `rect` or within `margin` px of it. A hidden element
+// has an empty rect and is never near.
+export function nearRect(rect, x, y, margin = 0) {
+  if (!rect || !(rect.width > 0) || !(rect.height > 0)) return false;
+  return x >= rect.left - margin && x <= rect.right + margin && y >= rect.top - margin && y <= rect.bottom + margin;
+}
+
 // Midpoint, spread and angle (radians, screen y down) of two touch points
 // ({ x, y }), for pan, pinch and twist.
 export function twoFinger(a, b) {
