@@ -145,6 +145,16 @@ export function saveHighScore(entry) {
 // A boss's name in the middle of a sentence.
 const midName = (name) => name.replace(/^The /, 'the ');
 
+// Bosses by name: "The Dragon, the Ironclad and the Bomb Ship".
+const listNames = (names, start = false) => {
+  const list = names.map((n, i) => (start && i === 0 ? n : midName(n)));
+  return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`;
+};
+const bossNames = (game) => game.bossEras.map((n) => game.fleets.get(n).era.boss.name);
+
+// "Ancient and Modern fleets", for a chapter whose ships come from two eras.
+export const fleetLine = (game) => `${game.fleetEras.map((n) => game.fleets.get(n).era.age).join(' and ')} fleets`;
+
 const SHIP_NAMES = { skiff: 'Skiff', barge: 'Troop barge', galley: 'Fire galley', flagship: 'Flagship' };
 
 // Notices: how long each stays up, its fade-out, and how many show at once.
@@ -210,10 +220,6 @@ export class UI {
       cineSub: $('cine-sub'),
       cineTally: $('cine-tally'),
       boss: $('boss-bar'),
-      bossName: $('boss-name'),
-      bossHits: $('boss-hits'),
-      bossFill: $('boss-fill'),
-      bossNote: $('boss-note'),
       power: $('power-btn'),
       powerIcon: $('power-icon'),
       powerLabel: $('power-label'),
@@ -292,7 +298,7 @@ export class UI {
     this.el.powerIcon.innerHTML = POWER_ICONS[game.era.power.kind];
     this.el.power.setAttribute('aria-label', game.era.power.name);
     preload('sapper-landing.webp');
-    preload(`flagship/${game.stage}.webp`, 'strip/flagship-sunk.webp', 'strip/fleet-broken.webp');
+    preload(...game.bossEras.map((n) => `flagship/${n}.webp`), 'strip/flagship-sunk.webp', 'strip/fleet-broken.webp');
     for (const p of Object.keys(PHASE_ART)) preload(`strip/${p}.webp`);
   }
 
@@ -434,7 +440,10 @@ export class UI {
       sub = eraTitle(game.era);
     } else if (c.part === 'age') {
       title = game.run.chapter > STAGE_COUNT ? `Chapter ${game.run.chapter}` : `Era ${game.era.numeral} · ${game.era.age}`;
-      sub = 'The castle stands. A stronger fleet is coming';
+      sub = game.run.fleets ? `${fleetLine(game)} sail together` : 'The castle stands. A stronger fleet is coming';
+    } else if (c.part === 'break') {
+      title = 'Time breaks';
+      sub = `${fleetLine(game)} sail together`;
     } else if (c.part === 'crown') {
       title = 'The crown passes';
       sub = game.run.left === 1 ? 'This is your last keep' : `${game.run.left} keeps left`;
@@ -445,8 +454,8 @@ export class UI {
       title = 'Sappers ashore';
       sub = `${round} · Wall them in or shell them`;
     } else if (c.part === 'flagship') {
-      title = game.era.boss.name;
-      sub = game.era.boss.attack;
+      title = c.boss.name;
+      sub = c.boss.attack;
       this.el.cineTally.classList.add('hidden');
     } else if (c.part === 'won') {
       title = `Era ${game.era.numeral} held`;
@@ -461,7 +470,7 @@ export class UI {
       title = c.weaponLost ? `${game.era.weapon} lost` : c.wall ? 'The wall is breached' : 'The enemy strikes';
       sub = `${round} · Enemy shot of the round`;
     } else {
-      const names = c.sunk.map((s) => (s === 'flagship' ? game.era.boss.name : SHIP_NAMES[s] || 'Ship'));
+      const names = c.sunk.map((s) => SHIP_NAMES[s] || s); // a boss by its own name
       title = names.length > 1 ? `${names.length} ships sunk with one shot` : names.length ? `${names[0]} sunk` : c.hit ? 'A solid hit' : 'Sappers stopped';
       sub = c.power ? `${round} · ${game.era.power.name}` : `${round} · Shot of the round · ${c.tiles} tiles`;
     }
@@ -585,7 +594,6 @@ export class UI {
   }
 
   handleEvents(events, game) {
-    const boss = game.era.boss;
     for (const e of events) {
       switch (e.type) {
         case 'phase': {
@@ -616,17 +624,22 @@ export class UI {
           this.toast('Home keep chosen. Walls raised.', '', TOAST_ICONS.homeChosen);
           break;
         case 'sink':
-          this.toast(`${e.ship === 'flagship' ? boss.name : SHIP_NAMES[e.ship] || 'Ship'} sunk  +${fmt(e.points)}`, 'good', TOAST_ICONS[e.ship]);
-          if (e.ship === 'flagship') this.banner(`${boss.name} sunk!`, 'The enemy fleet is leaderless', 2.6, { strip: 'flagship-sunk' });
+          this.toast(`${e.boss || SHIP_NAMES[e.ship] || 'Ship'} sunk  +${fmt(e.points)}`, 'good', TOAST_ICONS[e.ship]);
+          if (e.boss) this.banner(`${e.boss} sunk!`, game.bosses.length ? `${listNames(game.bosses.map((s) => s.boss.name), true)} ${game.bosses.length > 1 ? 'fight' : 'fights'} on` : 'The enemy fleet is leaderless', 2.6, { strip: 'flagship-sunk' });
           break;
         case 'flagship':
-          this.banner(boss.name, boss.weak, 3.2, { cutout: `flagship/${game.stage}` });
+          if (game.bossEras.length === 1) {
+            this.banner(e.boss, game.era.boss.weak, 3.2, { cutout: `flagship/${e.era}` });
+          } else if (e === events.find((x) => x.type === 'flagship')) {
+            const names = events.filter((x) => x.type === 'flagship').map((x) => x.boss);
+            this.banner(names.length > 2 ? 'Three bosses!' : names.length > 1 ? 'Two bosses!' : e.boss, `${listNames(names, true)} ${names.length > 1 ? 'attack together' : 'attacks'}`, 3.6, { cutout: `flagship/${e.era}` });
+          }
           break;
         case 'bossLeft':
-          this.banner('Quota sunk!', e.here ? `Now finish ${midName(boss.name)}` : `${boss.name} is still to come`, 2.4, { strip: 'fleet-broken' });
+          this.banner('Quota sunk!', e.here.length ? `Now finish ${listNames(e.here)}` : `${listNames(bossNames(game), true)} ${game.bossEras.length > 1 ? 'are' : 'is'} still to come`, 2.4, { strip: 'fleet-broken' });
           break;
         case 'bossLeaves':
-          this.toast(`${boss.name} sails away`, 'bad', TOAST_ICONS.fleetWithdraws);
+          this.toast(`${e.boss} sails away`, 'bad', TOAST_ICONS.fleetWithdraws);
           break;
         case 'bossStunned':
           this.toast('Direct hit! Its attack is broken', 'good', TOAST_ICONS.flagship);
@@ -638,7 +651,7 @@ export class UI {
           this.toast(`${game.era.power.name} ready! ${this.touch ? 'Tap the gold button' : 'Press F'}`, 'good');
           break;
         case 'upgrade':
-          this.toast(`${UPGRADES[e.id].name} until the stage ends`, 'good');
+          this.toast(`${UPGRADES[e.id].name} ${game.run ? 'for the rest of the run' : 'until the stage ends'}`, 'good');
           break;
         case 'power':
           this.toast(`${game.era.power.name}!`, 'good');
@@ -647,7 +660,7 @@ export class UI {
           this.tip('scorch');
           break;
         case 'quota':
-          this.banner(events.some((x) => x.type === 'sink' && x.ship === 'flagship') ? `${boss.name} sunk!` : 'Fleet broken!', game.keepEnclosed() ? 'Hold your walls until the Siege ends' : 'Close a wall around a keep to win', 2.2, { strip: 'fleet-broken' });
+          this.banner(events.find((x) => x.type === 'sink' && x.boss)?.boss.concat(' sunk!') ?? 'Fleet broken!', game.keepEnclosed() ? 'Hold your walls until the Siege ends' : 'Close a wall around a keep to win', 2.2, { strip: 'fleet-broken' });
           break;
         case 'sapperKilled':
           this.toast(e.how === 'walled' ? `Sapper walled in  +${e.points}` : `Sapper down  +${e.points}`, 'good', TOAST_ICONS.sapperKilled);
@@ -792,7 +805,8 @@ export class UI {
     const text = now ? 'Heavy shot next' : owned.length > 1 ? `${owned.length} upgrades` : UPGRADES[taken].name;
     if (chip.dataset.text !== text) {
       chip.dataset.text = text;
-      chip.innerHTML = (now ? ['heavy'] : owned).map(upgradeIcon).join('') + text;
+      // A second version stands in for the first.
+      chip.innerHTML = (now ? ['heavy'] : owned.filter((id) => !owned.includes(`${id}2`))).map(upgradeIcon).join('') + text;
       chip.title = owned.map((id) => UPGRADES[id].name).join(', ');
       chip.classList.toggle('now', now);
     }
@@ -816,29 +830,42 @@ export class UI {
     if (this.el.powerLabel.textContent !== label) this.el.powerLabel.textContent = label;
   }
 
-  // The boss's name, how much of it is left, and what it is up to.
+  // Each boss's name, how much of it is left, and what it is up to. Several at
+  // once stand side by side, with shorter notes.
   updateBoss(game) {
-    const s = game.phase === PHASE.ARM || game.phase === PHASE.SIEGE ? game.boss : null;
-    this.el.boss.classList.toggle('hidden', !s);
-    document.body.classList.toggle('boss-up', !!s);
-    if (!s) return;
-    const spec = game.era.boss;
-    const { state, kind, stunned, ramming } = s.boss;
-    const open = game.phase === PHASE.SIEGE && !game.warning && weakSpots(s).some((w) => w.open);
-    const placed = kind === 'castle' || kind === 'ironclad'; // a weak place, not a moment
-    let note = placed && open ? spec.short : spec.weak;
-    if (stunned) note = 'Stunned!';
-    else if (open && !placed) note = spec.short;
-    else if (state === 'aim' || ramming) note = 'It is about to strike!';
-    this.el.bossName.textContent = spec.name;
-    this.el.bossHits.textContent = `${s.maxHits - s.hits} / ${s.maxHits}`;
-    this.el.bossFill.style.width = `${(100 * (s.maxHits - s.hits)) / s.maxHits}%`;
-    this.el.bossNote.textContent = note;
-    this.el.boss.classList.toggle('weak', stunned || (open && !placed));
-    this.el.boss.classList.toggle('danger', !(open && !placed) && (state === 'aim' || !!ramming));
+    const list = game.phase === PHASE.ARM || game.phase === PHASE.SIEGE ? game.bosses : [];
+    const box = this.el.boss;
+    box.classList.toggle('hidden', !list.length);
+    document.body.classList.toggle('boss-up', !!list.length);
+    if (!list.length) return;
+    while (box.children.length < list.length) box.append(box.firstElementChild.cloneNode(true));
+    while (box.children.length > list.length) box.lastElementChild.remove();
+    const several = list.length > 1;
+    box.classList.toggle('several', several);
+    list.forEach((s, i) => {
+      const { spec, state, kind, stunned, ramming } = s.boss;
+      const open = game.phase === PHASE.SIEGE && !game.warning && weakSpots(s).some((w) => w.open);
+      const placed = kind === 'castle' || kind === 'ironclad'; // a weak place, not a moment
+      let note = placed && open ? spec.short : spec.weak;
+      if (stunned) note = 'Stunned!';
+      else if (open && !placed) note = several ? 'Hit it now!' : spec.short;
+      else if (state === 'aim' || ramming) note = several ? 'Taking aim!' : 'It is about to strike!';
+      else if (several) note = placed && open ? `Hit the ${kind === 'castle' ? 'tower' : 'turrets'}` : '\u00a0';
+      const el = box.children[i];
+      const put = (sel, text) => {
+        const t = el.querySelector(sel);
+        if (t.textContent !== text) t.textContent = text;
+      };
+      put('.boss-name', several ? spec.name.replace(/^The /, '') : spec.name);
+      put('.boss-hits', `${s.maxHits - s.hits} / ${s.maxHits}`);
+      put('.boss-note', note);
+      el.querySelector('.boss-fill').style.width = `${(100 * (s.maxHits - s.hits)) / s.maxHits}%`;
+      el.classList.toggle('weak', stunned || (open && !placed));
+      el.classList.toggle('danger', !(open && !placed) && (state === 'aim' || !!ramming));
+    });
   }
 
-  // End-of-stage card. `opts`: { title, sub, primary: [label, fn], secondary?: [label, fn], record? }
+  // End-of-stage card. `opts`: { title, sub, primary: [label, fn], secondary?: [label, fn], other?: [label, fn], record? }
   // When `record` is set the run is over and its score goes on the high-score table.
   phaseTip(phase, game) {
     if (phase === PHASE.SIEGE) this.tip(game.era.id === 'missile' ? 'missile' : 'siege');
@@ -879,17 +906,23 @@ export class UI {
     this.el.over.classList.remove('hidden');
     const primary = $('restart-btn');
     const secondary = $('over-secondary');
+    const other = $('over-other');
     primary.textContent = opts.primary[0];
     secondary.classList.toggle('hidden', !opts.secondary);
     if (opts.secondary) secondary.textContent = opts.secondary[0];
+    other.classList.toggle('hidden', !opts.other);
+    if (opts.other) other.textContent = opts.other[0];
+    primary.parentElement.classList.toggle('three', !!opts.other);
     const done = (fn) => () => {
       primary.onclick = null;
       secondary.onclick = null;
+      other.onclick = null;
       this.el.over.classList.add('hidden');
       fn();
     };
     primary.onclick = done(opts.primary[1]);
     secondary.onclick = opts.secondary ? done(opts.secondary[1]) : null;
+    other.onclick = opts.other ? done(opts.other[1]) : null;
   }
 
   renderScores(el, list, highlight) {

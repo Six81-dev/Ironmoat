@@ -197,8 +197,15 @@ An endless run on one castle (`src/lastkeep.js`, numbers in `lastKeep` in
   back to place again.
 - **Three keeps, no retries.** When no keep is enclosed at the end of a Mend, the home
   keep falls and the crown passes to one of the others. The run ends with the third.
-- **Upgrades last.** You can pick one per chapter, and it stays for the whole run.
-- **Past era VI** the missile era goes on, with more ships that fire faster.
+- **Winning a keep back.** Sink every boss of a chapter and you may rebuild a fallen
+  keep, at the price of the next chapter's upgrade. It returns bare, and each keep can
+  come back only once in a run.
+- **Upgrades last.** You can pick one per chapter, and it stays for the whole run. When
+  too few new ones are left to fill the three cards, stronger second versions of those
+  you own are dealt.
+- **The time break.** Past era VI every chapter pairs fleets from two eras, and the sky
+  and the sea split between them. Each era brings its boss, and from chapter 10 a third
+  joins in. Every chapter adds ships that fire faster.
 
 The run is saved in the browser at the start of each chapter, so you can leave and
 continue later. It has its own table of best runs. Add `#keep3` (any
@@ -269,7 +276,7 @@ Bigger moments have their own (`moments.js`): a flight in from the sea when an e
 begins, the walls rising round a new home keep, the first sappers ashore, the
 flagship arriving (and sinking, seen twice), a victory lap, and the fallen keep.
 The Last Keep adds the sea taking the land (`src/render/flood.js`), a new age on
-the same ground, and the crown passing to another keep.
+the same ground, the crown passing to another keep, and time breaking.
 **Cinematics** on the title and pause
 cards picks Full (5 to 7 s), Short (2 s) or Off; devices set to reduce motion start on
 Off. Medium and High quality add depth of field.

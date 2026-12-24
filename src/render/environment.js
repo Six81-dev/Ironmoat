@@ -15,6 +15,12 @@ function makeSkyDome(radius, disc = 1) {
       sunDir: { value: new THREE.Vector3(0, 1, 0) },
       sunGlow: { value: 1 },
       disc: { value: disc },
+      // The broken sky: a second sky past a glowing crack, which has opened
+      // `rift` of the way (0..1). `riftDir` points to the second side.
+      rift: { value: 0 },
+      riftDir: { value: new THREE.Vector3(1, 0, 0) },
+      zenithB: { value: new THREE.Color() },
+      horizonB: { value: new THREE.Color() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -25,15 +31,31 @@ function makeSkyDome(radius, disc = 1) {
       }
     `,
     fragmentShader: /* glsl */ `
+      uniform float rift; uniform vec3 riftDir; uniform vec3 zenithB; uniform vec3 horizonB;
       uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunColor; uniform vec3 sunDir; uniform float sunGlow; uniform float disc;
       varying vec3 vDir;
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 c = h > 0.0 ? mix(horizon, zenith, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(horizon, ground, smoothstep(0.0, 0.25, -h));
+        vec3 hor = horizon;
+        vec3 zen = zenith;
+        float glow = 0.0;
+        if (rift > 0.0) {
+          // A jagged line across the sky, tearing up from the horizon.
+          float w = d.y * 7.0;
+          float jag = (abs(fract(w) - 0.5) - 0.25) * 0.16 + (abs(fract(w * 2.7 + 0.3) - 0.5) - 0.25) * 0.08 + sin(d.y * 23.0) * 0.01;
+          float e = dot(d, riftDir) + jag;
+          float open = smoothstep(0.0, 0.12, rift * 1.25 - max(d.y, 0.0));
+          float side = smoothstep(-0.006, 0.006, e) * open;
+          hor = mix(hor, horizonB, side);
+          zen = mix(zen, zenithB, side);
+          glow = (exp(-abs(e) * 90.0) * 2.6 + exp(-abs(e) * 11.0) * 0.4) * open * smoothstep(-0.12, 0.02, h);
+        }
+        vec3 c = h > 0.0 ? mix(hor, zen, pow(clamp(h, 0.0, 1.0), 0.55)) : mix(hor, ground, smoothstep(0.0, 0.25, -h));
         float s = max(dot(d, normalize(sunDir)), 0.0);
         c += sunColor * (pow(s, 8.0) * 0.35 + pow(s, 64.0) * 1.2) * sunGlow;
         c += sunColor * smoothstep(0.9993, 0.9997, s) * 30.0 * sunGlow * disc;
+        c += vec3(0.72, 0.66, 1.0) * glow;
         gl_FragColor = vec4(c, 1.0);
         // Does nothing when post-processing or the bake draws the sky; when it
         // goes straight to the screen (Low), it keeps sky and fog in step.
@@ -77,6 +99,15 @@ export function weatherLight(L, storm, night) {
   const mix = (a, b, c) => { const s = a + (b - a) * storm; return s + (c - s) * night; };
   for (const k of LEVELS) out[k] = mix(L[k] ?? 1, STORM_LIGHT[k], NIGHT_LIGHT[k]);
   out.tint = L.tint.map((v, i) => mix(v, STORM_LIGHT.tint[i], NIGHT_LIGHT.tint[i]));
+  return out;
+}
+
+// Light `k` of the way from A to B.
+export function mixLight(A, B, k) {
+  const out = { ...A };
+  for (const c of COLORS) out[c] = new THREE.Color(A[c]).lerp(new THREE.Color(B[c]), k);
+  for (const l of LEVELS) out[l] = THREE.MathUtils.lerp(A[l] ?? 1, B[l] ?? 1, k);
+  out.tint = A.tint.map((v, i) => THREE.MathUtils.lerp(v, B.tint[i], k));
   return out;
 }
 
@@ -154,6 +185,25 @@ export class Environment {
     this.renderer.toneMappingExposure = L.exposure;
     this.sky.material.uniforms.sunGlow.value = 1;
     this.weatherKey = '0 0 0';
+    this.broken = null;
+    this.sky.material.uniforms.rift.value = 0;
+  }
+
+  // Splits the sky between two eras, for as long as this stage lasts.
+  breakSky(eras) {
+    this.broken = eras.map(eraLight);
+  }
+
+  // `open` is how far the crack runs, `sway` (0..1) which era's light falls on
+  // the land just now, and `turn` the crack's bearing in radians.
+  setRift(open, sway, turn) {
+    if (!this.broken) return;
+    const u = this.sky.material.uniforms;
+    u.rift.value = open;
+    u.riftDir.value.set(Math.cos(turn), 0, Math.sin(turn));
+    // In small steps, so the light isn't worked out afresh every frame.
+    this.sway = Math.round(sway * 100) / 100;
+    this.current = mixLight(...this.broken, this.sway);
   }
 
   // While on, each era's baked sky is kept, so changing back to it is free.
@@ -170,18 +220,26 @@ export class Environment {
   // lightning. Returns the light to grade by if anything changed. The baked
   // sky reflections stay the era's own, dimmed.
   setWeather(storm, night, flash) {
-    const key = `${storm.toFixed(3)} ${night.toFixed(3)} ${flash.toFixed(3)}`;
+    const key = `${storm.toFixed(3)} ${night.toFixed(3)} ${flash.toFixed(3)}${this.broken ? ` ${this.sway}` : ''}`;
     if (key === this.weatherKey) return null;
     this.weatherKey = key;
     const W = weatherLight(this.current, storm, night);
     const pale = new THREE.Color(0xc4d4ee);
     const u = this.sky.material.uniforms;
-    u.zenith.value.copy(W.zenith).lerp(pale, flash * 0.28);
-    u.horizon.value.copy(W.fog).lerp(pale, flash * 0.4);
+    const paint = (zenith, horizon, L) => {
+      zenith.value.copy(L.zenith).lerp(pale, flash * 0.28);
+      horizon.value.copy(L.fog).lerp(pale, flash * 0.4);
+    };
+    paint(u.zenith, u.horizon, W);
+    if (this.broken) {
+      // Each side of the crack keeps its own era's sky.
+      paint(u.zenith, u.horizon, weatherLight(this.broken[0], storm, night));
+      paint(u.zenithB, u.horizonB, weatherLight(this.broken[1], storm, night));
+    }
     u.ground.value.copy(W.ground);
     u.sunColor.value.copy(W.sun);
     u.sunGlow.value = W.glow;
-    this.scene.fog.color.copy(u.horizon.value);
+    this.scene.fog.color.copy(W.fog).lerp(pale, flash * 0.4);
     this.sun.color.copy(W.sun);
     this.sun.intensity = W.sunI;
     this.hemi.color.copy(W.hemiSky);

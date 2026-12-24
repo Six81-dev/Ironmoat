@@ -2,7 +2,7 @@ import { WATER_Y } from '../render/terrain.js';
 import { S } from '../grid.js';
 import { SIDES } from '../coasts.js';
 import { standIn } from './recorder.js';
-import { cut, ease, lerp, mix, unit, firstClear, orbitShot, runIns } from './shots.js';
+import { cut, ease, lerp, mix, unit, firstClear, orbitShot, runIns, runLeft } from './shots.js';
 
 // Films for the moments that come once or twice an era: the first sight of a
 // new coast, the walls going up, sappers ashore, the flagship, and how the
@@ -138,6 +138,34 @@ export function ageFilm({ game, sight, heightAt, take = 0, short = false, wide =
   return { kind: 'moment', shots: [{ ...orbitShot({ sight, heightAt, keep, secs, take, wide: wide * 1.35 }), caption: { part } }] };
 }
 
+// Time breaks: up from behind the castle and out to sea, as the sky and the
+// water crack open from the horizon.
+export function breakFilm({ game, sight, short = false, wide = 1 }) {
+  const keep = game.keeps.find((k) => k.home);
+  const secs = short ? 3 : 7;
+  const x = keep.x + 1;
+  const z = keep.y + 1;
+  const shots = [];
+  for (const lift of [0, 1.5, 3.5])
+    for (const side of x < game.w / 2 ? [1, -1] : [-1, 1])
+      shots.push({
+        secs,
+        caption: { part: 'break' },
+        at: (t) => {
+          const k = ease(t);
+          const pos = [x + side * lerp(5, 2, k) * wide, 4 + lift + 5 * k, z + lerp(8, 12, k) * wide];
+          return cut(pos, [x + side * lerp(-1, 0, k), lerp(4.5, 5.5, Math.sin(Math.PI * k)), z - 14], 56, [x, 2, z], 0.05);
+        },
+      });
+  const cracks = short ? [0.6] : [1.3, 2.5, 3.4];
+  return {
+    kind: 'moment',
+    shots: [roomy(sight, shots)],
+    rift: (t) => ease(Math.min(1, Math.max(0, (t - 0.18) / 0.45))),
+    strikes: cracks.map((at, i) => ({ at, x: game.w / 2 + [0, -9, 8][i], y: [3, 1, 2][i] })),
+  };
+}
+
 // ---- during an era -----------------------------------------------------------
 
 // Low on the beach beside the sappers, the walls they have come for behind
@@ -185,7 +213,7 @@ export function flagshipShot({ game, sight, ship, at, secs = 3.8, take = 0, wide
   const others = game.ships.filter((s) => s !== ship && s.sinking === 0);
   const make = (side, ahead, out) => ({
     secs,
-    caption: { part: 'flagship' },
+    caption: { part: 'flagship', boss: ship.boss.spec },
     at: (t) => {
       const p = at(ship, t);
       const k = ease(t);
@@ -206,19 +234,22 @@ export function flagshipShot({ game, sight, ship, at, secs = 3.8, take = 0, wide
 
 // Adds the flagship's arrival to the film before Arm, or plays it alone.
 export function withFlagship(film, { game, sight, heightAt, take, short, wide }) {
-  const ship = game.ships.find((s) => s.type === 'flagship' && s.sinking === 0);
-  if (!ship) return film;
-  const secs = short ? 2 : 3.8;
+  const ships = game.ships.filter((s) => s.type === 'flagship' && s.sinking === 0);
+  if (!ships.length) return film;
+  // Several bosses share the time, each with a shot of its own.
+  const each = short ? 2 / ships.length ** 0.5 : [3.8, 3, 2.6][ships.length - 1] ?? 2.4;
+  const secs = each * ships.length;
   const shots = short ? [] : film.shots;
   const from = shots.reduce((a, s) => a + s.secs, 0);
   const runs = runIns(game, heightAt);
   const run = { from, secs };
   const at = (s, t) => {
-    const left = (1 - t) ** 1.5;
+    const left = runLeft(t);
     const r = runs.get(s.id) || [0, 0];
     return [s.x + r[0] * left, WATER_Y, s.y + r[1] * left];
   };
-  return { ...film, shots: [...shots, flagshipShot({ game, sight, ship, at, secs, take, wide })], tallySecs: short ? secs : from, runs, run, cues: [{ at: from, type: 'flagship' }] };
+  const entrances = ships.map((ship, i) => flagshipShot({ game, sight, ship, at: (s, t) => at(s, (i + t) / ships.length), secs: each, take: take + i, wide }));
+  return { ...film, shots: [...shots, ...entrances], tallySecs: short ? secs : from, runs, run, cues: [{ at: from, type: 'flagship' }] };
 }
 
 // ---- the end of an era -------------------------------------------------------

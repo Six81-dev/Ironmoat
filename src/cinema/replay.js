@@ -85,7 +85,7 @@ function describe(rec, hero) {
     part: 'shot',
     owner: hero.p.owner,
     power: !!hero.p.power,
-    sunk: of('sink').map((e) => e.ship),
+    sunk: of('sink').map((e) => e.boss || e.ship),
     hit: of('shipHit').length,
     weaponLost: of('emplLost').length > 0,
     wall: of('wallBroken').length > 0,

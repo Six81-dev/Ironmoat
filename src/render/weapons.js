@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { MATS, part, boxPart, mat, keepApart, mergeByMaterial } from './models.js';
 import { BlockBuilder } from './blocks.js';
 import { TIMBER, METAL, beam, strut, plate, strap, turned, rod, coil, wheel, keg, shotPile, rivets, blockGeometry, fine } from './parts.js';
+import { firstOf } from '../upgrades.js';
 
 // Emplacement models, one per era. Each is a 2x2 footprint centred on the
 // origin, with a `turret` group that faces +x and is turned to aim. The sea
@@ -630,6 +631,7 @@ const KITS = {
 };
 
 export function makeKit(id) {
+  id = firstOf(id);
   const key = `kit ${id}`;
   if (!templates.has(key)) {
     const g = new THREE.Group();

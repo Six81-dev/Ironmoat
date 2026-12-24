@@ -14,7 +14,7 @@ import {
 import { clonePbr } from './materials.js';
 import { makeWeapon, makeKit, prewarmWeapon, makeProjectile } from './weapons.js';
 import { makeSapper, animateSapper } from './troops.js';
-import { makeShip, animateShip, prewarmFleet } from './fleet.js';
+import { makeShip, animateShip, prewarmFleet, shipTemplate } from './fleet.js';
 import { makeBossShip, BossMarks, strikeMarks } from './bosses.js';
 import { Jets, PowerMark } from './powers.js';
 import { weakSpots } from '../bosses.js';
@@ -630,7 +630,8 @@ export class WorldView {
     this.fitCamera();
     this.env.apply(game.stage, cx, cz);
     // Build this era's ship models now, not mid-wave on first spawn.
-    prewarmFleet(game.stage);
+    for (const era of game.fleetEras) prewarmFleet(era);
+    for (const era of game.bossEras) shipTemplate('flagship', era);
     prewarmWeapon(game.era.id);
     if (this.post) this.post.setEra(this.env.current);
 
@@ -640,6 +641,11 @@ export class WorldView {
     this.root.add(this.terrain.mesh, this.terrain.farMesh);
     this.water = buildWater(this.terrain.bounds, this.terrain.depthTex, this.q.waterSegs);
     this.water.setEra(game.stage);
+    this.rift = game.run?.fleets ? 1 : 0; // how far time has broken (see syncRift)
+    if (this.rift) {
+      this.env.breakSky(game.run.fleets);
+      this.water.breakSea(game.run.fleets);
+    }
     this.root.add(this.water.mesh, this.water.farMesh);
     this.setGround();
     const scene = { root: this.root, game, field: this.field, heightAt: this.heightAt, terrain: this.terrain, q: this.q, ...eraGround(game.stage) };
@@ -866,8 +872,20 @@ export class WorldView {
     else this.renderer.render(this.scene, this.camera);
   }
 
+  // Past the last era the sky and the sea are split between two eras. The
+  // crack wanders, and the light on the land sways from one era to the other.
+  syncRift() {
+    if (!this.game.run?.fleets) return;
+    const t = this.time;
+    const turn = Math.sin(t * 0.05) * 0.35;
+    const across = Math.sin(t * 0.037) * 7;
+    this.env.setRift(this.rift, (0.5 + 0.5 * Math.sin(t * 0.16)) * this.rift, turn);
+    this.water.setRift(this.rift, this.w / 2 + Math.cos(turn) * across, this.h / 2 + Math.sin(turn) * across, turn);
+  }
+
   syncWeather(dt, jump) {
     const w = this.weather;
+    this.syncRift();
     w.update(this.game, dt, this.camera, this.film ? this.film.target : this.controls.target, jump);
     const light = this.env.setWeather(w.storm, w.night, w.flash);
     if (light && this.post) this.post.setEra(light);
@@ -1040,7 +1058,7 @@ export class WorldView {
       live.add(s.id);
       let v = this.shipViews.get(s.id);
       if (!v) {
-        v = s.boss ? makeBossShip(s.boss.kind, g.stage) : makeShip(s.type, g.stage, s.armoured);
+        v = s.boss ? makeBossShip(s.boss.kind, s.era ?? g.stage) : makeShip(s.type, s.era ?? g.stage, s.armoured);
         v.angle = -Math.atan2(s.hy, s.hx);
         this.root.add(v.group);
         this.shipViews.set(s.id, v);
@@ -1160,12 +1178,12 @@ export class WorldView {
     this.powerMark.update(ui?.powerAim || this.strike, this.time, { live: !ui?.powerAim });
   }
 
-  // Marks the tiles a boss is about to hit, and its weak spot while it shows.
+  // Marks the tiles bosses are about to hit, and their weak spots while they show.
   syncBossMarks() {
     const g = this.game;
-    const boss = !this.film && !g.warning && g.phase === PHASE.SIEGE ? g.boss : null;
+    const bosses = !this.film && !g.warning && g.phase === PHASE.SIEGE ? g.bosses : [];
     const marks = this.film || g.phase !== PHASE.SIEGE ? [] : strikeMarks(g);
-    const spots = !boss ? [] : weakSpots(boss).filter((w) => w.open).map((w) => ({ ...w, size: boss.boss.kind === 'castle' || boss.boss.kind === 'ironclad' ? 0.9 : 1.7 }));
+    const spots = bosses.flatMap((s) => weakSpots(s).filter((w) => w.open).map((w) => ({ ...w, size: s.boss.kind === 'castle' || s.boss.kind === 'ironclad' ? 0.9 : 1.7 })));
     this.bossMarks.update({ marks, spots, time: this.time, heightAt: this.heightAt, sea: WATER_Y });
   }
 

@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { CONFIG } from '../src/config.js';
 import { Game, PHASE } from '../src/game.js';
 import { T, S } from '../src/grid.js';
-import { KEEPS, shrinkingCoast, coastOf, coastsOf, tideAfter, newRun, runAt, chapterConfig, chapterGame, endChapter, keepsLeft, saveRun, loadRun, clearRun, saveRunScore, loadRunScores, chapterName } from '../src/lastkeep.js';
-import { floodFilm } from '../src/cinema/moments.js';
+import { KEEPS, shrinkingCoast, coastOf, coastsOf, tideAfter, newRun, runAt, timeBreak, rebuildKeep, chapterConfig, chapterGame, endChapter, keepsLeft, saveRun, loadRun, clearRun, saveRunScore, loadRunScores, chapterName } from '../src/lastkeep.js';
+import { floodFilm, breakFilm, withFlagship } from '../src/cinema/moments.js';
+import { usePower } from '../src/powers.js';
 import { makeSight } from '../src/cinema/sight.js';
 import { makeHeightField } from '../src/render/terrain.js';
 
@@ -227,5 +228,153 @@ describe('the flood on screen', () => {
     expect(old.heightAt(x, z)).toBeGreaterThan(field.heightAt(x, z));
     const k = g.keeps[0];
     expect(old.heightAt(k.x + 1, k.y + 1)).toBeCloseTo(field.heightAt(k.x + 1, k.y + 1));
+  });
+});
+
+describe('the time break', () => {
+  const broken = (chapter, seed = 5) => {
+    const run = runAt(chapter, seed);
+    const g = chapterGame(run);
+    g.takeUp();
+    return { run, g };
+  };
+
+  it('pairs two eras that are well apart, never the same twice running', () => {
+    expect([1, 6].map((c) => timeBreak(newRun(1), c))).toEqual([null, null]);
+    for (let seed = 1; seed <= 30; seed++) {
+      let last = '';
+      for (let c = 7; c <= 20; c++) {
+        const { fleets, bosses } = timeBreak(newRun(seed), c);
+        expect(fleets[1] - fleets[0]).toBeGreaterThanOrEqual(2);
+        expect(fleets.join()).not.toBe(last);
+        last = fleets.join();
+        expect(new Set(bosses).size).toBe(c < 10 ? 2 : 3);
+        expect(bosses.slice(0, 2)).toEqual(fleets);
+      }
+    }
+    expect(timeBreak(newRun(9), 12)).toEqual(timeBreak(newRun(9), 12));
+  });
+
+  it('sends ships of both eras, each with its own numbers', () => {
+    const { g } = broken(7);
+    for (let i = 0; i < 6; i++) {
+      g.spawnWave();
+      g.ships = [];
+    }
+    g.ships = [g.spawnShip('skiff', 'top', 1), g.spawnShip('skiff', 'top', 6)];
+    expect(g.ships[0].speed).toBeLessThan(g.ships[1].speed);
+    expect(g.fleetOf(g.ships[0]).shipShot.flight).toBeGreaterThan(g.fleetOf(g.ships[1]).shipShot.flight);
+    expect(g.era.id).toBe('missile'); // the player's weapons stay the last era's
+  });
+
+  it('is won only once every boss is dealt with, each on its own', () => {
+    const { g } = broken(10);
+    g.wavesSpawned = 3;
+    g.sunk = g.cfg.fleet.quota;
+    g.spawnWave();
+    expect(g.bosses.length).toBe(3);
+    expect(new Set(g.bosses.map((s) => s.boss.kind)).size).toBe(3);
+    for (const s of g.bosses) expect(s.maxHits).toBe(s.boss.spec.hits);
+    const [a, b, c] = g.bosses;
+    g.sinkShip(a);
+    expect([g.bossDone(), g.stageWon]).toEqual([false, false]);
+    g.withdraw(b);
+    expect(g.bossDone()).toBe(false);
+    g.sinkShip(c);
+    expect([g.bossDone(), g.stageWon, g.bossesSunk]).toEqual([true, true, 2]);
+  });
+
+  it('shares the power out among the bosses', () => {
+    const { g } = broken(7);
+    g.wavesSpawned = 3;
+    g.sunk = g.cfg.fleet.quota;
+    g.spawnWave();
+    g.phase = PHASE.SIEGE;
+    play(g);
+    g.power.charge = 1;
+    usePower(g, g.bosses[0].x, g.bosses[0].y);
+    for (const s of g.bosses) expect(g.power.bossLeft.get(s.id)).toBe(Math.floor(s.maxHits * g.cfg.power.bossShare));
+  });
+
+  it('opens with its film, and shows each boss as it arrives', () => {
+    const { g } = broken(7);
+    const heightAt = makeHeightField(g.map, g.w, g.h, g.map.seed).heightAt ?? (() => 0);
+    const o = { game: g, sight: makeSight(g, heightAt), heightAt, take: 0, short: false, wide: 1 };
+    const film = breakFilm(o);
+    expect([film.rift(0), film.rift(1)]).toEqual([0, 1]);
+    expect(g.run.opening).toBe('break');
+    g.wavesSpawned = 3;
+    g.sunk = g.cfg.fleet.quota;
+    g.spawnWave();
+    const shots = withFlagship({ shots: [] }, o).shots;
+    expect(shots.map((s) => s.caption.boss.name)).toEqual(g.bosses.map((s) => s.boss.name));
+  });
+});
+
+describe('a fallen keep', () => {
+  // A run in which keep 1 has fallen and the crown has passed.
+  const fallen = () => {
+    const { run, g } = begin();
+    finish(run, g, 'lost');
+    return { run, g: chapterGame(run) };
+  };
+
+  it('can be rebuilt once the boss is sunk, for the next upgrade', () => {
+    const { run, g } = fallen();
+    g.takeUp();
+    g.bossesSunk = 1;
+    expect(finish(run, g, 'won')).toBe('next');
+    expect([run.offer, keepsLeft(run)]).toEqual([true, 2]);
+    expect(rebuildKeep(run)).toBe(true);
+    expect([run.offer, keepsLeft(run)]).toEqual([false, 3]);
+    const n = chapterGame(run);
+    expect(n.keeps[1].ruined).toBe(false);
+    expect(n.keeps[1].home).toBe(false);
+    expect(n.upgrade.cards).toEqual([]);
+    expect(rebuildKeep(run)).toBe(false);
+    // The next era deals cards again.
+    n.takeUp();
+    n.bossesSunk = 1;
+    finish(run, n, 'won');
+    expect(chapterGame(run).upgrade.cards.length).toBe(3);
+  });
+
+  it('stays down if the boss got away, or if it has come back once already', () => {
+    const away = fallen();
+    away.g.takeUp();
+    finish(away.run, away.g, 'won');
+    expect(rebuildKeep(away.run)).toBe(false);
+    const { run, g } = fallen();
+    run.rebuilt = [1];
+    g.takeUp();
+    g.bossesSunk = 1;
+    finish(run, g, 'won');
+    expect(run.offer).toBe(false);
+  });
+});
+
+describe('second versions of upgrades', () => {
+  const FIRST = ['crews', 'heavy', 'blast', 'reach', 'braced', 'masons'];
+  const holding = (upgrades) => {
+    const run = { ...runAt(8, 5), upgrades };
+    const g = chapterGame(run);
+    g.takeUp();
+    return g;
+  };
+
+  it('are dealt only once new ones run short', () => {
+    expect(holding(FIRST.slice(0, 2)).upgrade.cards.some((id) => id.endsWith('2'))).toBe(false);
+    const g = holding(FIRST);
+    expect(g.upgrade.cards.length).toBe(3);
+    expect(g.upgrade.cards.every((id) => id.endsWith('2'))).toBe(true);
+    expect(holding([...FIRST, 'crews2', 'heavy2', 'blast2', 'braced2', 'masons2']).upgrade.cards).toEqual([]);
+  });
+
+  it('add to the first', () => {
+    const [one, two] = [holding(FIRST), holding([...FIRST, 'crews2', 'heavy2', 'blast2', 'braced2'])];
+    expect(two.weapon.splash).toBeGreaterThan(one.weapon.splash);
+    expect(two.weapon.hp).toBeGreaterThan(one.weapon.hp);
+    const heavy = (g) => Array.from({ length: 12 }, (_, i) => g.heavyShot(i)).filter(Boolean).length;
+    expect([heavy(one), heavy(two)]).toEqual([3, 4]);
   });
 });

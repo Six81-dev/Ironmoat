@@ -22,7 +22,7 @@ function siege(stage, seed = 11, { boss = true } = {}) {
     g.sunk = g.cfg.fleet.quota - 1;
     g.spawnWave();
     g.ships = g.ships.filter((s) => s.boss);
-    readyBoss(g, g.boss);
+    readyBoss(g, g.bosses[0]);
     g.drainEvents();
   }
   return g;
@@ -31,24 +31,24 @@ function siege(stage, seed = 11, { boss = true } = {}) {
 // Runs the fight until the boss is in `state`.
 function until(g, state) {
   for (let i = 0; i < 1200; i++) {
-    if (g.boss.boss.state === state && !g.boss.boss.ramming) return g.boss;
+    if (g.bosses[0].boss.state === state && !g.bosses[0].boss.ramming) return g.bosses[0];
     g.phaseTime = 99;
     g.update(0.05);
   }
   throw new Error(`never reached ${state}`);
 }
 
-const strike = (g, spot, damage = 1) => hitBoss(g, g.boss, spot.x, spot.y, 0.6, damage);
+const strike = (g, spot, damage = 1) => hitBoss(g, g.bosses[0], spot.x, spot.y, 0.6, damage);
 
 describe('Boss arrival', () => {
   it('sails once in every era, when half the quota is sunk', () => {
     for (const stage of ERAS) {
       const g = siege(stage, 12, { boss: false });
-      expect(g.boss).toBeNull();
+      expect(g.bosses).toEqual([]);
       g.sunk = Math.ceil(g.cfg.fleet.quota / 2);
       g.spawnWave();
-      expect(g.boss.boss.kind).toBe(CONFIG.eras[stage - 1].boss.kind);
-      expect(g.boss.maxHits).toBe(CONFIG.eras[stage - 1].boss.hits);
+      expect(g.bosses[0].boss.kind).toBe(CONFIG.eras[stage - 1].boss.kind);
+      expect(g.bosses[0].maxHits).toBe(CONFIG.eras[stage - 1].boss.hits);
       g.spawnWave();
       expect(g.ships.filter((s) => s.boss).length).toBe(1);
     }
@@ -57,7 +57,7 @@ describe('Boss arrival', () => {
   it('comes before the last wave even if the player sinks nothing', () => {
     const g = siege(1, 13, { boss: false });
     while (g.wavesSpawned < g.cfg.fleet.waves - 1) g.spawnWave();
-    expect(g.boss).not.toBeNull();
+    expect(g.bosses.length).toBe(1);
   });
 });
 
@@ -102,15 +102,15 @@ describe('Boss weak spots', () => {
     for (const stage of [1, 4]) {
       const g = siege(stage);
       until(g, 'aim');
-      expect(strike(g, weakSpots(g.boss)[0])).toBe(1);
+      expect(strike(g, weakSpots(g.bosses[0])[0])).toBe(1);
       until(g, 'open');
-      expect(strike(g, weakSpots(g.boss)[0])).toBe(2);
+      expect(strike(g, weakSpots(g.bosses[0])[0])).toBe(2);
     }
   });
 
   it('takes double damage on the stern tower of the floating castle only', () => {
     const g = siege(2);
-    const s = g.boss;
+    const s = g.bosses[0];
     expect(strike(g, weakSpots(s)[0])).toBe(2);
     expect(strike(g, { x: s.x + s.hx * 1.5, y: s.y + s.hy * 1.5 })).toBe(1);
   });
@@ -131,18 +131,18 @@ describe('Boss weak spots', () => {
     const g = siege(5);
     const full = until(g, 'aim').boss.plan.shells.length;
     const hits = CONFIG.eras[4].boss.turretHits;
-    for (let i = 0; i < hits; i++) strike(g, weakSpots(g.boss)[0]);
-    expect(g.boss.boss.turrets[0]).toBe(0);
+    for (let i = 0; i < hits; i++) strike(g, weakSpots(g.bosses[0])[0]);
+    expect(g.bosses[0].boss.turrets[0]).toBe(0);
     until(g, 'open');
     expect(until(g, 'aim').boss.plan.shells.length).toBeLessThan(full);
-    for (let i = 0; i < hits; i++) strike(g, weakSpots(g.boss)[1]);
+    for (let i = 0; i < hits; i++) strike(g, weakSpots(g.bosses[0])[1]);
     until(g, 'open');
     for (let i = 0; i < 300; i++) g.update(0.05);
-    expect(g.boss.boss.state).toBe('sail');
+    expect(g.bosses[0].boss.state).toBe('sail');
   });
 
   it('can be hit along the whole hull', () => {
-    const s = siege(1).boss;
+    const s = siege(1).bosses[0];
     expect(hullDistance(s, s.x + s.hx * 1.5, s.y + s.hy * 1.5)).toBeCloseTo(0);
   });
 });
@@ -150,7 +150,7 @@ describe('Boss weak spots', () => {
 describe('Clearing a stage with a boss', () => {
   it('needs the boss sunk as well as the quota', () => {
     const g = siege(1);
-    const boss = g.boss;
+    const boss = g.bosses[0];
     const skiff = g.spawnShip('skiff');
     g.sinkShip(skiff);
     expect(g.sunk).toBe(g.cfg.fleet.quota);
@@ -184,7 +184,7 @@ describe('Boss ships', () => {
       let tris = 0;
       for (const state of ['sail', 'aim', 'open']) {
         until(g, state);
-        v.poseBoss(g.boss, 0.1, 1);
+        v.poseBoss(g.bosses[0], 0.1, 1);
       }
       v.group.traverse((o) => {
         if (!o.isMesh) return;

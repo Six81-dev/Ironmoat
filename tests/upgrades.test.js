@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { CONFIG } from '../src/config.js';
 import { Game, PHASE } from '../src/game.js';
-import { UPGRADES, effectOf } from '../src/upgrades.js';
+import { UPGRADES, effectOf, isSecond } from '../src/upgrades.js';
 import { UPGRADE_ICONS, costLine } from '../src/upgradepick.js';
 import { makeKit } from '../src/render/weapons.js';
 
-const IDS = Object.keys(UPGRADES);
+const IDS = Object.keys(UPGRADES).filter((id) => !isSecond(id));
 
 // A game in its second Arm with its first weapons placed, silent ships and
 // clear skies. `card` is put among those on offer.
