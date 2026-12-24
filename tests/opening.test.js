@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { BEAT, SCENES, cameraAt, script } from '../src/opening/scenes.js';
 import { Stage } from '../src/opening/stage.js';
 import { OpeningTrack } from '../src/audio/openingtrack.js';
@@ -131,5 +131,12 @@ describe('opening setting', () => {
     skipOpeningOnce(store);
     expect(openingSkipped(store)).toBe(true);
     expect(openingSkipped(store)).toBe(false);
+  });
+});
+
+describe('the page before the film', () => {
+  it('keeps the menu hidden until something shows it', () => {
+    const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    expect(html).toMatch(/id="title-screen" class="overlay hidden"/);
   });
 });
