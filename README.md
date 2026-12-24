@@ -247,6 +247,21 @@ can wreck a keep they reach. Shoot them, or wall them in.
 
 High scores are kept in the browser's local storage.
 
+## The studio intro
+
+The first screen is the GamEdge logo (inline SVG in `index.html`, one path a
+letter, traced from the logo picture). The tap that begins the game plays a six
+second intro (`src/intro/`): a fuse burns round the letters, they turn white hot,
+strike the wall, cool through the colours of tempered steel and turn to gold.
+Any tap or key skips to the opening film. It is left out wherever the film is.
+
+- `letters.js` builds the 3D letters, their edges and a distance map from the
+  SVG paths, so changing the logo means changing only those.
+- `timeline.js` holds every time and the camera path; the picture and the sound
+  (`src/audio/introsound.js`) both follow it.
+- `intro.js` draws any moment from its time alone: with `?debug&opening`,
+  `ironmoat.intro.draw(2.6)` shows one still.
+
 ## The opening film
 
 Opening the game asks for a tap and then plays a 44 second film
@@ -346,6 +361,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/upgrades.js`, `src/upgradepick.js` | Rules for the weapon upgrades, and their cards |
 | `src/lastkeep.js` | The Last Keep: the run, its chapters and coasts, saving and best runs |
 | `src/weather.js` | Rules for storms and night sieges, and which rounds get them |
+| `src/intro/` | The studio logo intro: letters, shaders, timeline |
 | `src/opening/` | The opening film: its script, stages and playback |
 | `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
