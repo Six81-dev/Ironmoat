@@ -56,10 +56,12 @@
         <div id="upgrade-chip" class="hidden"></div>
         <div id="tide-chip" class="hidden">Striped ground floods after this era</div>
       </div>
-      <div id="boss-bar" class="hidden panel">
-        <div class="boss-row"><b id="boss-name"></b><span id="boss-hits"></span></div>
-        <div class="boss-track"><div id="boss-fill"></div></div>
-        <div id="boss-note"></div>
+      <div id="boss-bar" class="hidden">
+        <div class="boss panel">
+          <div class="boss-row"><b class="boss-name"></b><span class="boss-hits"></span></div>
+          <div class="boss-track"><div class="boss-fill"></div></div>
+          <div class="boss-note"></div>
+        </div>
       </div>
       <div id="pieces" class="hidden">
         <div><span id="stones-label">Stone</span><canvas id="piece-current" width="120" height="120"></canvas></div>
@@ -168,6 +170,7 @@
         </div>
         <div class="buttons">
           <button id="over-secondary" class="secondary hidden"></button>
+          <button id="over-other" class="secondary hidden"></button>
           <button id="restart-btn">Play again</button>
         </div>
       </div>

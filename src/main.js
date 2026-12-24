@@ -9,7 +9,7 @@ import { setBackdrop } from './art.js';
 import { Input } from './input.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
-import { newRun, runAt, chapterGame, endChapter, keepsLeft, chapterName, coastsOf, coastOf, saveRun, clearRun, loadRun, saveRunScore, loadRunScores } from './lastkeep.js';
+import { newRun, runAt, chapterGame, endChapter, rebuildKeep, keepsLeft, chapterName, coastsOf, coastOf, saveRun, clearRun, loadRun, saveRunScore, loadRunScores } from './lastkeep.js';
 import { coastFor, coastOffers } from './coasts.js';
 import { pickCoast } from './coastpick.js';
 import { EdgeArrows } from './edgearrows.js';
@@ -339,7 +339,9 @@ const hashKeep = Number(/^#keep(\d+)$/.exec(location.hash)?.[1]);
 function startRun(r) {
   if (opening.playing) opening.finish(); // begun while the film was still fading out
   run = r;
-  startChapter();
+  // Left with a fallen keep still to rebuild or not: ask again.
+  if (run.offer) heldCard(chapterGame(run, { touch }), run.chapter - 1);
+  else startChapter();
 }
 
 function startChapter() {
@@ -354,7 +356,7 @@ function startChapter() {
     return;
   }
   view.focusHome(game.keeps.find((k) => k.home));
-  if (run.opening !== 'crown') ui.eraIntro(game.stage, 1.8);
+  if (run.opening !== 'crown') ui.eraIntro(game.run.fleets?.[0] ?? game.stage, 1.8);
   game.takeUp();
   if (run.owed) ui.toast(`${run.owed} drowned ${run.owed === 1 ? 'weapon' : 'weapons'} to place again`, 'good');
 }
@@ -364,38 +366,62 @@ function chapterOver() {
   const reached = run.chapter;
   const next = endChapter(run, game);
   const left = keepsLeft(run);
-  const goOn = (label, fn) => [label, () => { fn?.(); startChapter(); }];
   if (next === 'over') {
     clearRun();
     endRun(reached);
     return;
   }
   saveRun(run);
-  const keeps = left === 1 ? 'one keep' : `${left} keeps`;
   if (next === 'next') {
-    const era = eraFor(run.chapter);
-    const weapons = reached < STAGE_COUNT ? `Your weapons will be rebuilt as ${era.plural.toLowerCase()}. ` : 'There is no new age to come, only stronger fleets. ';
-    ui.showOver(game, {
-      title: `${chapterName(reached)} held!`,
-      sub: `${weapons}${run.opening === 'flood' ? 'The sea is coming for the marked ground. ' : ''}You have ${keeps} left. The run is saved.`,
-      art: 'held',
-      crest: 'victory',
-      unlock: reached < STAGE_COUNT ? run.chapter : null,
-      run,
-      reached,
-      primary: goOn(`On to ${chapterName(run.chapter)}`),
-      secondary: ['Save and leave', toTitle],
-    });
+    heldCard(game, reached);
     return;
   }
   ui.showOver(game, {
     title: 'Your home keep has fallen',
-    sub: `It is lost for good. The crown passes to another keep, with fresh walls and ${game.cfg.lastKeep.crownArm} ${game.era.plural.toLowerCase()}, and ${chapterName(reached)} begins again. ${left === 1 ? 'This is your last keep.' : `You have ${keeps} left.`}`,
+    sub: `It is lost for good. The crown passes to another keep, with fresh walls and ${game.cfg.lastKeep.crownArm} ${game.era.plural.toLowerCase()}, and ${chapterName(reached)} begins again. ${left === 1 ? 'This is your last keep.' : `You have ${left} keeps left.`} Sink ${game.bossEras.length > 1 ? 'every boss' : 'the boss'} and you can rebuild one.`,
     art: 'fallen',
     crest: 'fallen',
     run,
     reached,
-    primary: goOn('Pass the crown'),
+    primary: ['Pass the crown', startChapter],
+    secondary: ['Save and leave', toTitle],
+  });
+}
+
+// Between chapters: what comes next, and the choice to rebuild a fallen keep
+// if sinking the boss has earned it.
+function heldCard(g, reached) {
+  const left = keepsLeft(run);
+  const next = chapterName(run.chapter);
+  let coming = 'There is no new age to come, only stronger fleets.';
+  if (reached < STAGE_COUNT) coming = `Your weapons will be rebuilt as ${eraFor(run.chapter).plural.toLowerCase()}.`;
+  else if (reached === STAGE_COUNT) coming = 'Time itself is breaking. Fleets from two ages will sail together, each with its boss.';
+  const lines = [coming];
+  if (run.opening === 'flood') lines.push('The sea is coming for the marked ground.');
+  if (run.offer) lines.push(`<b>You sank ${reached > STAGE_COUNT ? 'every boss' : 'the boss'}, so you may rebuild a fallen keep.</b> It stands bare until you wall it in, and ${next} will offer no upgrade.`);
+  lines.push(`You have ${left === 1 ? 'one keep' : `${left} keeps`} left. The run is saved.`);
+  const onward = [`On to ${next}`, startChapter];
+  const rebuild = () => {
+    rebuildKeep(run);
+    saveRun(run);
+    startChapter();
+    ui.toast('A fallen keep stands again. Wall it in', 'good');
+  };
+  const turnDown = () => {
+    run.offer = false;
+    saveRun(run);
+    startChapter();
+  };
+  ui.showOver(g, {
+    title: `${chapterName(reached)} held!`,
+    sub: lines.join(' '),
+    art: 'held',
+    crest: 'victory',
+    unlock: reached < STAGE_COUNT && !run.offer ? run.chapter : null, // the choice needs the room
+    run,
+    reached,
+    primary: run.offer ? ['Rebuild a keep', rebuild] : onward,
+    other: run.offer ? ['Keep the upgrade', turnDown] : null,
     secondary: ['Save and leave', toTitle],
   });
 }

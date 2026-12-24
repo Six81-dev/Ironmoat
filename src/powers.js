@@ -120,7 +120,7 @@ export function usePower(game, x, y, dir = null) {
   const home = game.keeps.find((k) => k.home) || game.keeps[0];
   game.power.charge = 0;
   game.power.usedIn = game.round;
-  game.power.bossLeft = game.boss ? Math.floor(game.boss.maxHits * game.cfg.power.bossShare) : 0;
+  game.power.bossLeft = new Map(game.bosses.map((s) => [s.id, Math.floor(s.maxHits * game.cfg.power.bossShare)]));
   LAUNCH[spec.kind](game, spec, aim, [home.x + 1, home.y + 1]);
   const guns = spec.kind === 'chain' ? game.emplacements.map((e) => e.id) : [];
   game.emit('power', { ...aim, kind: spec.kind, guns });
@@ -129,8 +129,9 @@ export function usePower(game, x, y, dir = null) {
 function hurt(game, s, damage) {
   let dealt = damage;
   if (s.boss) {
-    dealt = Math.min(damage, game.power.bossLeft);
-    game.power.bossLeft -= dealt;
+    const left = game.power.bossLeft.get(s.id) ?? 0;
+    dealt = Math.min(damage, left);
+    game.power.bossLeft.set(s.id, left - dealt);
   }
   if (dealt <= 0) return;
   s.hits = Math.min(s.maxHits, s.hits + dealt);

@@ -69,6 +69,12 @@ uniform vec2 shipSize[${MAX_SHIPS}];
 uniform int shipCount;
 uniform vec4 ripples[${MAX_RIPPLES}];
 uniform float sunGlint;
+// The broken sea: past a wandering line it has another era's colors.
+uniform float uRift;
+uniform vec4 riftLine; // a point on the line, and the way to the far side
+uniform vec3 shallowFar;
+uniform vec3 deepFar;
+float riftGlow;
 float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wNoise(vec2 p) {
   vec2 i = floor(p); vec2 f = fract(p);
@@ -148,6 +154,12 @@ const FRAG_ALBEDO = /* glsl */ `
   foam = clamp(foam, 0.0, 1.0);
   float depthT = smoothstep(0.0, 1.3, waterDepth);
   vec3 col = mix(shallowColor, deepColor, depthT);
+  riftGlow = 0.0;
+  if (uRift > 0.0) {
+    float e = dot(vWaterP.xz - riftLine.xy, riftLine.zw) + (wNoise(vWaterP.xz * 0.35) - 0.5) * 5.0 + (wNoise(vWaterP.xz * 1.6 + uTime * 0.1) - 0.5) * 1.1;
+    col = mix(col, mix(shallowFar, deepFar, depthT), smoothstep(-0.25, 0.25, e) * uRift);
+    riftGlow = (exp(-abs(e) * 9.0) + exp(-abs(e) * 1.6) * 0.22) * uRift * (0.75 + 0.25 * sin(uTime * 1.7 + vWaterP.x * 0.4)) * smoothstep(0.02, 0.4, waterDepth);
+  }
   col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * vec3(0.78, 1.0, 1.08), uSwell * 0.72);
   diffuseColor.rgb = mix(col, vec3(0.82, 0.86, 0.88), foam);
   diffuseColor.a = mix(0.55, 0.94, smoothstep(0.0, 0.7, waterDepth));
@@ -191,6 +203,10 @@ export function buildWater(bounds, depthTex, segs) {
     ripples: { value: ripples },
     // Share of the sun's direct highlight the water keeps (1 = full PBR glare).
     sunGlint: { value: 0.2 },
+    uRift: { value: 0 },
+    riftLine: { value: new THREE.Vector4(0, 0, 1, 0) },
+    shallowFar: { value: new THREE.Color() },
+    deepFar: { value: new THREE.Color() },
   };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -201,6 +217,7 @@ export function buildWater(bounds, depthTex, segs) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS)
       .replace('#include <map_fragment>', '#include <map_fragment>\n' + FRAG_ALBEDO)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.5, 0.45, 1.0) * riftGlow;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.6, foam);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + FRAG_NORMAL)
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\nreflectedLight.directSpecular *= sunGlint * (1.0 - uSwell * 0.85);');
@@ -231,6 +248,20 @@ export function buildWater(bounds, depthTex, segs) {
       const t = (Math.min(Math.max(stage, 1), 6) - 1) / 5;
       uniforms.shallowColor.value.setHex(0x3fb8b0).lerp(new THREE.Color(0x4f8f8a), t * 0.6);
       uniforms.deepColor.value.setHex(0x0b3f6a).lerp(new THREE.Color(0x163a52), t * 0.7);
+    },
+    // Splits the sea between an older era and a newer one. The two are pushed
+    // further apart than their own waters are, so the line shows.
+    breakSea([older, newer]) {
+      const t = (older - 1) / 5;
+      uniforms.shallowColor.value.setHex(0x46cdbb).lerp(new THREE.Color(0x58a89a), t);
+      uniforms.deepColor.value.setHex(0x0a5486).lerp(new THREE.Color(0x14506c), t);
+      const s = (newer - 1) / 5;
+      uniforms.shallowFar.value.setHex(0x5d8f96).lerp(new THREE.Color(0x64708c), s);
+      uniforms.deepFar.value.setHex(0x1c3c50).lerp(new THREE.Color(0x251f42), s);
+    },
+    setRift(open, x, z, turn) {
+      uniforms.uRift.value = open;
+      uniforms.riftLine.value.set(x, z, Math.cos(turn), Math.sin(turn));
     },
     // Stills the water, for a cut in a film.
     calm() {

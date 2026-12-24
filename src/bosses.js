@@ -11,11 +11,13 @@ export const HULL = 1.7; // half the length of the hull that shots can hit
 const STERN = -1.6; // the castle ship's tower, along the hull
 const TURRETS = [1.4, -1.6]; // the ironclad's guns, fore and aft
 const BOW = 2.5; // from the middle of the ship to the tip of its ram
+const APART = 7; // bosses fighting together keep this far from each other
 
 const WAYS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 
-export function findBoss(game) {
-  return game.ships.find((s) => s.boss && s.sinking === 0 && !s.leaving) || null;
+// The bosses still in the fight.
+export function findBosses(game) {
+  return game.ships.filter((s) => s.boss && s.sinking === 0 && !s.leaving);
 }
 
 const along = (s, d) => [s.x + s.hx * d, s.y + s.hy * d];
@@ -49,7 +51,7 @@ export function weakSpots(s) {
 }
 
 export function makeBoss(spec) {
-  return { kind: spec.kind, name: spec.name, state: 'sail', t: 0, marks: null, path: [], goal: null, plan: null, stunned: false, sieges: 0, turrets: spec.turretHits ? [spec.turretHits, spec.turretHits] : null };
+  return { spec, kind: spec.kind, name: spec.name, state: 'sail', t: 0, marks: null, path: [], goal: null, plan: null, stunned: false, sieges: 0, turrets: spec.turretHits ? [spec.turretHits, spec.turretHits] : null };
 }
 
 // ---- finding the way -------------------------------------------------------
@@ -165,12 +167,15 @@ function beaches(game) {
 // it, as long as any water in reach allows that.
 function chooseGoal(game, s) {
   const b = s.boss;
-  const spec = game.era.boss;
+  const { spec } = b;
   const ways = reach(game, s);
+  // Where the other bosses are, or are bound for.
+  const others = findBosses(game).filter((o) => o !== s).map((o) => o.boss.path.at(-1) || [o.x, o.y]);
   const score = (x, y, i, walls) => {
     const guns = Math.min(3, gunsOn(game, x, y));
     const far = ways.dist[i];
-    return guns * 4 + (walls ? 5 : 0) - far * 0.25 - (far < 3 ? 2 : 0) + game.rng.range(0, 3);
+    const crowd = others.some((o) => Math.hypot(o[0] - x, o[1] - y) < APART) ? 8 : 0;
+    return guns * 4 + (walls ? 5 : 0) - far * 0.25 - (far < 3 ? 2 : 0) - crowd + game.rng.range(0, 3);
   };
   let best = null;
   const take = (v, spot) => {
@@ -217,7 +222,7 @@ const square = (x, y, n) => Array.from({ length: n * n }, (_, k) => [x + (k % n)
 // What the boss is about to hit: { shells: [{ tiles, delay }], heading }, or
 // null if nothing is in reach.
 function planAttack(game, s) {
-  const spec = game.era.boss;
+  const { spec } = s.boss;
   const rng = game.rng;
   const b = s.boss;
   if (b.kind === 'ram') {
@@ -302,8 +307,8 @@ function toward(s, [x, y]) {
 }
 
 function fireShells(game, s, plan) {
-  const spec = game.era.boss;
-  const flight = Math.max(game.cfg.boss.minFlight, game.cfg.shipShot.flight);
+  const { spec } = s.boss;
+  const flight = Math.max(game.cfg.boss.minFlight, game.fleetOf(s).shipShot.flight);
   for (const shell of plan.shells) {
     const tiles = shell.tiles.filter(([x, y]) => game.inBounds(x, y));
     if (!tiles.length) continue;
@@ -356,7 +361,7 @@ export function readyBoss(game, s) {
 export function updateBoss(game, s, dt) {
   const b = s.boss;
   const cfg = game.cfg.boss;
-  const spec = game.era.boss;
+  const { spec } = s.boss;
   b.t -= dt;
   b.wait -= dt;
   pushAside(game, s, dt);
@@ -403,7 +408,7 @@ function charge(game, s, dt) {
   const b = s.boss;
   const p = b.ram;
   const d = Math.hypot(p.x - s.x, p.y - s.y);
-  const step = Math.min(d, game.era.boss.charge * dt);
+  const step = Math.min(d, b.spec.charge * dt);
   if (d > 1e-3) {
     s.x += ((p.x - s.x) / d) * step;
     s.y += ((p.y - s.y) / d) * step;
@@ -413,13 +418,14 @@ function charge(game, s, dt) {
   game.emit('bossRam', { id: s.id, x: p.bow[0], y: p.bow[1] });
   for (const [x, y] of b.plan.shells[0].tiles) game.strikeTile(x, y, { boss: true });
   b.marks = null;
-  enter(s, 'open', game.era.boss.open);
+  enter(s, 'open', b.spec.open);
 }
 
-// Smaller ships are shouldered out of the way.
+// Smaller ships are shouldered out of the way, and so is another boss, unless
+// it is running for the beach or stuck on it.
 function pushAside(game, s, dt) {
   for (const o of game.ships) {
-    if (o === s || o.sinking > 0) continue;
+    if (o === s || o.sinking > 0 || (o.boss?.kind === 'ram' && o.boss.state !== 'sail')) continue;
     if (hullDistance(s, o.x, o.y) >= 1.5) continue;
     const k = Math.max(-HULL, Math.min(HULL, (o.x - s.x) * s.hx + (o.y - s.y) * s.hy));
     let dx = o.x - s.x - s.hx * k;
@@ -428,7 +434,7 @@ function pushAside(game, s, dt) {
     [dx, dy] = l > 0.05 ? [dx / l, dy / l] : [-s.hy, s.hx];
     const nx = o.x + dx * dt * 1.6;
     const ny = o.y + dy * dt * 1.6;
-    if (nx > 0.5 && ny > 0.4 && nx < game.w - 0.5 && ny < game.h - 0.5 && game.waterAt(nx, ny)) {
+    if (nx > 0.5 && ny > 0.4 && nx < game.w - 0.5 && ny < game.h - 0.5 && (o.boss ? canFloat(game, nx, ny) : game.waterAt(nx, ny))) {
       o.x = nx;
       o.y = ny;
     }
@@ -439,7 +445,7 @@ function pushAside(game, s, dt) {
 // Returns the damage done, which is more on an open weak spot.
 export function hitBoss(game, s, x, y, reach, damage) {
   const b = s.boss;
-  const spec = game.era.boss;
+  const { spec } = s.boss;
   const spots = weakSpots(s);
   const near = spots.findIndex((w) => w.open && Math.hypot(w.x - x, w.y - y) <= reach);
   if (b.kind === 'ironclad') {

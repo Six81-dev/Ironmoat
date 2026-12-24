@@ -8,8 +8,8 @@ import { T, S, DIR4 } from './grid.js';
 import { stageConfig } from './eras.js';
 import { makePower, powerFull, chargePower, usePower, powerImpact, updatePlight } from './powers.js';
 import { STORM, forecast, makeWeather, startWeather, updateWeather, windDrift, shine } from './weather.js';
-import { makeUpgrade, applyUpgrade, readyIn } from './upgrades.js';
-import { makeBoss, readyBoss, updateBoss, hitBoss, hullDistance, canFloat, findBoss } from './bosses.js';
+import { makeUpgrade, applyUpgrade, readyIn, heavyEvery, masonStones } from './upgrades.js';
+import { makeBoss, readyBoss, updateBoss, hitBoss, hullDistance, canFloat, findBosses } from './bosses.js';
 
 export const PHASE = {
   MUSTER: 'muster',
@@ -42,9 +42,16 @@ export class Game {
   // the coast type (see coasts.js), which shapes the map and scales the score.
   // A chapter of The Last Keep (see lastkeep.js) brings its own `map`, and `run`:
   // { chapter, opening, left, tide, carry } with what the castle carries in.
+  // Past the last era it also has `fleets` and `bosses`, the eras (by stage
+  // number) that the ships and the bosses come from.
   constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false, touch = false, coast = 'shore', map = null, run = null } = {}) {
-    cfg = stageConfig(cfg, stage, { retry, touch, coast });
+    const base = cfg;
+    cfg = stageConfig(base, stage, { retry, touch, coast });
     this.cfg = cfg;
+    // Each era's numbers for its own ships.
+    this.fleetEras = run?.fleets ?? [stage];
+    this.bossEras = run?.bosses ?? [stage];
+    this.fleets = new Map([...this.fleetEras, ...this.bossEras].map((n) => [n, n === stage ? cfg : stageConfig(base, n, { touch, coast })]));
     this.era = cfg.era;
     this.coast = cfg.coast;
     this.weapon = cfg.weapon;
@@ -97,10 +104,13 @@ export class Game {
     this.score = score;
     this.startScore = score;
     this.flagshipSpawned = false;
-    this.bossFate = null; // 'sunk' or 'escaped' once the boss is dealt with
+    this.bossesDue = [...this.bossEras]; // those yet to sail
+    this.bossesSunk = 0;
+    this.bossFate = null; // 'sunk' or 'escaped' once a boss is dealt with
     this.power = makePower(); // see powers.js
     this.weather = makeWeather(cfg, this.seed, stage); // see weather.js
     this.upgrade = makeUpgrade(cfg, this.seed, run?.carry.upgrades); // see upgrades.js
+    if (run && run.carry.forgone === run.chapter) this.upgrade.cards = []; // given up for a fallen keep
     this.choosing = false; // the upgrade cards are up, and the Arm clock waits
     this.shotsFired = 0;
     this.sunk = 0;
@@ -435,7 +445,7 @@ export class Game {
   // Every fourth shot is heavy once that upgrade is in. `ahead` counts from the
   // next shot to be fired.
   heavyShot(ahead = 0) {
-    return this.hasUpgrade('heavy') && (this.shotsFired + ahead + 1) % this.cfg.upgrades.heavy.every === 0;
+    return this.hasUpgrade('heavy') && (this.shotsFired + ahead + 1) % heavyEvery(this) === 0;
   }
 
   endArm() {
@@ -609,8 +619,13 @@ export class Game {
     }
   }
 
-  pickShipType() {
-    const f = this.cfg.fleet;
+  // The numbers of the era a ship comes from.
+  fleetOf(s) {
+    return this.fleets.get(s.era) ?? this.cfg;
+  }
+
+  pickShipType(era = this.stage) {
+    const f = this.fleetOf({ era }).fleet;
     const r = this.rng.next();
     if (this.map.landingSites.length && r < f.bargeChance) return 'barge';
     if (r < f.bargeChance + (f.galleyChance || 0)) return 'galley';
@@ -624,20 +639,24 @@ export class Game {
     let count = 0;
     const sides = waveSides(this.coast.sides, this.wavesSpawned + 1, this.firstFlank);
     if (this.bossDue()) {
-      const s = this.spawnShip('flagship', sides[sides.length - 1]) || this.spawnShip('flagship');
-      if (s) {
+      const late = []; // no room to sail in: they come with the next wave
+      this.bossesDue.forEach((era, k) => {
+        const s = this.spawnShip('flagship', sides[(sides.length - 1 + k) % sides.length], era) || this.spawnShip('flagship', 'top', era);
+        if (!s) return late.push(era);
         this.flagshipSpawned = true;
-        this.emit('flagship', { id: s.id });
+        this.emit('flagship', { id: s.id, boss: s.boss.name, era });
         room--;
         count++;
         want -= this.cfg.boss.replaces;
-      }
+      });
+      this.bossesDue = late;
     }
     const quotaMet = this.sunk >= f.quota;
     const n = Math.max(0, Math.min(quotaMet ? Math.min(want, this.cfg.boss.escort) : want, room));
     const came = new Set();
     for (let k = 0; k < n; k++) {
-      const s = this.spawnShip(this.pickShipType(), sides[k % sides.length]);
+      const era = this.fleetEras.length > 1 ? this.rng.pick(this.fleetEras) : this.fleetEras[0];
+      const s = this.spawnShip(this.pickShipType(era), sides[k % sides.length], era);
       if (!s) continue;
       count++;
       came.add(s.side);
@@ -648,22 +667,22 @@ export class Game {
     this.emit('wave', { n: this.wavesSpawned, count });
   }
 
-  // The boss sails once part of the quota is sunk, and no later than the
+  // A boss, or all of them together, sails once part of the quota is sunk, and no later than the
   // second-to-last wave. It never comes with the first.
   bossDue() {
     const f = this.cfg.fleet;
-    if (!f.flagship || this.flagshipSpawned || this.wavesSpawned < 1) return false;
+    if (!f.flagship || !this.bossesDue.length || this.wavesSpawned < 1) return false;
     return this.sunk >= f.quota * this.cfg.boss.arrives || this.wavesSpawned + 1 >= f.waves - 1;
   }
 
-  // Sunk, or gone home. True as well where no boss is coming.
+  // All sunk, or gone home. True as well where no boss is coming.
   bossDone() {
     const f = this.cfg.fleet;
-    return !f.flagship || this.bossFate !== null || (!this.flagshipSpawned && this.wavesSpawned >= f.waves);
+    return !f.flagship || (!this.bosses.length && (!this.bossesDue.length || this.wavesSpawned >= f.waves));
   }
 
-  get boss() {
-    return findBoss(this);
+  get bosses() {
+    return findBosses(this);
   }
 
   armShip(s) {
@@ -671,7 +690,7 @@ export class Game {
       readyBoss(this, s);
       return;
     }
-    const spec = this.cfg.ships[s.type];
+    const spec = this.fleetOf(s).ships[s.type];
     if (spec.firstShot) s.fireTimer = this.rng.range(spec.firstShot[0], spec.firstShot[1]);
   }
 
@@ -694,9 +713,11 @@ export class Game {
     return this.rng.pick(sites);
   }
 
-  spawnShip(type, side = 'top') {
-    const spec = this.cfg.ships[type];
-    const armoured = type !== 'flagship' && this.rng.chance(this.cfg.fleet.armouredChance || 0);
+  // `era` is the one the ship comes from, by stage number.
+  spawnShip(type, side = 'top', era = this.stage) {
+    const cfg = this.fleetOf({ era });
+    const spec = cfg.ships[type];
+    const armoured = type !== 'flagship' && this.rng.chance(cfg.fleet.armouredChance || 0);
     const hits = spec.hits + (armoured ? 1 : 0);
     for (let tries = 0; tries < 40; tries++) {
       const [x, y] = this.spawnSpot(side);
@@ -707,6 +728,7 @@ export class Game {
       const ship = {
         id: this.nextId++,
         type,
+        era,
         side,
         armoured,
         x,
@@ -724,7 +746,7 @@ export class Game {
         landed: false,
         target: type === 'barge' ? this.pickLanding(side, x, y) : null,
       };
-      if (type === 'flagship') ship.boss = makeBoss(this.era.boss);
+      if (type === 'flagship') ship.boss = makeBoss(cfg.era.boss);
       if (this.phase === PHASE.SIEGE) this.armShip(ship);
       this.ships.push(ship);
       return ship;
@@ -758,7 +780,7 @@ export class Game {
   // Heading toward the nearest held keep, or null when the ship is already
   // within striking distance of one.
   closeInHeading(s) {
-    const spec = this.cfg.ships[s.type];
+    const spec = this.fleetOf(s).ships[s.type];
     if (!spec.range) return null;
     let best = null;
     let bestD = Infinity;
@@ -862,7 +884,7 @@ export class Game {
   }
 
   runGuns(s, dt) {
-    const spec = this.cfg.ships[s.type];
+    const spec = this.fleetOf(s).ships[s.type];
     if (spec.fireMin === undefined) return;
     s.fireTimer -= dt;
     if (s.fireTimer > 0) return;
@@ -887,8 +909,9 @@ export class Game {
       target = this.rng.pick(walls);
     }
     if (!target) return;
+    const shot = this.fleetOf(s).shipShot;
     let [tx, ty] = target;
-    if (this.rng.chance(this.cfg.shipShot.missChance + (this.stormy ? this.cfg.weather.storm.miss : 0))) {
+    if (this.rng.chance(shot.missChance + (this.stormy ? this.cfg.weather.storm.miss : 0))) {
       const [dx, dy] = this.rng.pick(DIR4);
       tx += dx;
       ty += dy;
@@ -904,8 +927,8 @@ export class Game {
       x1: tx + 0.5,
       y1: ty + 0.5,
       t: 0,
-      dur: this.cfg.shipShot.flight,
-      apex: this.cfg.shipShot.apex,
+      dur: shot.flight,
+      apex: shot.apex,
     });
     shine(this, s.x, s.y, 2, 1);
     this.emit('shipFire', { id: s.id, x: s.x, y: s.y, ship: s.type });
@@ -1007,17 +1030,18 @@ export class Game {
     this.score += points;
     if (s.boss) {
       this.bossFate = 'sunk';
+      this.bossesSunk++;
       // Shells still in the air land, but nothing new is aimed.
       s.boss = { ...s.boss, state: 'sunk', marks: null };
     }
     if (!power) chargePower(this, s);
-    this.emit('sink', { id: s.id, x: s.x, y: s.y, ship: s.type, armoured: s.armoured, points });
+    this.emit('sink', { id: s.id, x: s.x, y: s.y, ship: s.type, armoured: s.armoured, points, ...(s.boss && { boss: s.boss.name, era: s.era }) });
     const quotaMet = this.sunk >= this.cfg.fleet.quota;
     if (quotaMet && this.bossDone() && !this.stageWon) {
       this.stageWon = true;
       this.emit('quota', {});
     } else if (this.sunk === this.cfg.fleet.quota && !this.bossDone()) {
-      this.emit('bossLeft', { here: !!this.boss });
+      this.emit('bossLeft', { here: this.bosses.map((b) => b.boss.name) });
     }
   }
 
@@ -1090,7 +1114,7 @@ export class Game {
     if (s.boss) {
       s.boss = { ...s.boss, state: 'sail', marks: null };
       this.bossFate ||= 'escaped';
-      this.emit('bossLeaves', {});
+      this.emit('bossLeaves', { boss: s.boss.name });
     }
     s.leaveTime = 0;
     s.fireTimer = 99;
@@ -1122,7 +1146,7 @@ export class Game {
 
   // True when the ship's guns reach a held keep or an emplacement.
   threatens(s) {
-    const spec = this.cfg.ships[s.type];
+    const spec = this.fleetOf(s).ships[s.type];
     if (!spec.range) return false;
     const reach = spec.range + 1;
     if (this.keeps.some((k) => k.held && Math.hypot(k.x + 1 - s.x, k.y + 1 - s.y) <= reach)) return true;
@@ -1133,8 +1157,7 @@ export class Game {
   // after `fleet.finalRounds` rounds the rest follow, so a stage always ends.
   withdrawFleet() {
     const f = this.cfg.fleet;
-    const boss = this.boss;
-    if (boss && ++boss.boss.sieges >= this.cfg.boss.outlast) this.withdraw(boss);
+    for (const s of this.bosses) if (++s.boss.sieges >= this.cfg.boss.outlast) this.withdraw(s);
     if (this.wavesSpawned < f.waves) return;
     this.finalRounds++;
     const all = this.finalRounds >= (f.finalRounds ?? 2);
@@ -1149,7 +1172,7 @@ export class Game {
     if (n) this.emit('fleetWithdraws', { count: n });
   }
 
-  // The stage's fleet is done for: the boss is sunk or gone, and the quota is
+  // The stage's fleet is done for: every boss is sunk or gone, and the quota is
   // sunk or the last wave has sailed and hardly anything is left of it.
   fleetBeaten() {
     const f = this.cfg.fleet;
@@ -1183,7 +1206,7 @@ export class Game {
     // stones and seconds, so walling in another keep is within reach.
     const bonus = mendBonus(this.openKeeps().length, this.cfg.mend);
     // Master masons bring their own, which score nothing unused either.
-    const masons = this.hasUpgrade('masons') ? this.cfg.upgrades.masons.stones : 0;
+    const masons = masonStones(this);
     this.stonesForKeeps = bonus.stones;
     this.stonesBonus = bonus.stones + masons;
     this.stonesLeft = this.stonesGiven = stoneBudget(this.wallsLost, this.cfg.mend) + this.stonesBonus;

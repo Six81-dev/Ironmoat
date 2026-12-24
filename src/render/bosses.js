@@ -252,7 +252,7 @@ function tileTexture() {
   return t;
 }
 
-const MAX_MARKS = 64;
+const MAX_MARKS = 128; // three bosses at once
 const SOON = new THREE.Color(0xffc23a);
 const NOW = new THREE.Color(0xff2a14);
 
@@ -282,7 +282,7 @@ export class BossMarks {
     this.tiles.setColorAt(0, SOON);
     const ring = new THREE.RingGeometry(0.8, 1, 40).rotateX(-Math.PI / 2);
     const gold = new THREE.MeshBasicMaterial({ color: 0xffd65a, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false, toneMapped: false });
-    this.rings = [0, 1].map(() => {
+    this.rings = [0, 1, 2, 3].map(() => {
       const m = new THREE.Mesh(ring, gold);
       m.renderOrder = 9;
       m.visible = false;

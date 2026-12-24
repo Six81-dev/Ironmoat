@@ -17,8 +17,13 @@ import { T, S, DIR4 } from './grid.js';
 //
 // A run is plain data, so it can be saved: { v, seed, chapter, tries, score,
 // home, fallen, structures, scorch, weapons, owed, upgrades, charge, opening,
-// drowned, sunk, bosses, rounds, secs }. `drowned` is what the last flood took,
-// for its film: { walls: [tile], weapons: [{ x, y }] }.
+// drowned, sunk, bosses, rounds, secs, offer, forgone, rebuilt }. `drowned` is what the
+// last flood took, for its film: { walls: [tile], weapons: [{ x, y }] }.
+//
+// Sinking every boss of a chapter earns the chance to rebuild a fallen keep, at
+// the price of the next chapter's upgrade: `offer` is true while that choice is
+// open, and `forgone` is the last chapter that has no upgrade because of it.
+// Each keep can come back only once in a run: `rebuilt` lists those that have.
 
 export const KEEPS = 3;
 
@@ -125,7 +130,7 @@ export function tideAfter(run, chapter = run.chapter, cfg = CONFIG) {
 // ---- the run -----------------------------------------------------------------
 
 export function newRun(seed) {
-  return { v: 1, seed: seed >>> 0, chapter: 1, tries: 0, score: 0, home: null, fallen: [], structures: null, scorch: null, weapons: [], owed: 0, upgrades: [], charge: 0, opening: 'start', drowned: null, sunk: 0, bosses: 0, rounds: 0, secs: 0 };
+  return { v: 1, seed: seed >>> 0, chapter: 1, tries: 0, score: 0, home: null, fallen: [], structures: null, scorch: null, weapons: [], owed: 0, upgrades: [], charge: 0, opening: 'start', drowned: null, sunk: 0, bosses: 0, rounds: 0, secs: 0, offer: false, forgone: 0, rebuilt: [] };
 }
 
 export const keepsLeft = (run) => KEEPS - run.fallen.length;
@@ -142,6 +147,7 @@ export function chapterConfig(chapter, cfg = CONFIG, touch = false) {
   f.waveMax += Math.floor(past * beyond.ships);
   f.bargeChance *= ease.barges;
   c.timers.mend += ease.mend;
+  if (past) for (const e of c.eras) if (e.boss) e.boss.hits = Math.round(e.boss.hits * c.lastKeep.timeBreak.hits);
   const pace = ease.shipFire * (touch ? ease.touchFire : 1) * Math.max(beyond.fastest, 1 - past * beyond.shipFire);
   for (const s of Object.values(c.ships)) {
     if (s.fireMin === undefined) continue;
@@ -149,6 +155,23 @@ export function chapterConfig(chapter, cfg = CONFIG, touch = false) {
     s.fireMax *= pace;
   }
   return c;
+}
+
+// Past the last era time is broken. Which eras a chapter's ships come from, and
+// its bosses, by stage number: { fleets: [older, newer], bosses }. null before
+// that. The same run always meets the same ones, never the same pair twice in
+// a row.
+export function timeBreak(run, chapter = run.chapter, cfg = CONFIG) {
+  if (chapter <= STAGE_COUNT) return null;
+  const { first, apart, trio } = cfg.lastKeep.timeBreak;
+  const pairs = [];
+  for (let a = 1; a <= STAGE_COUNT; a++) for (let b = a + apart; b <= STAGE_COUNT; b++) pairs.push([a, b]);
+  const rng = makeRng((run.seed ^ 0x51ed270b) >>> 0);
+  let fleets = first;
+  for (let c = STAGE_COUNT + 1; c < chapter; c++) fleets = rng.pick(pairs.filter((p) => p.join() !== fleets.join()));
+  const bosses = [...fleets];
+  if (chapter >= trio) bosses.push(rng.pick(cfg.eras.map((_, i) => i + 1).filter((n) => !fleets.includes(n))));
+  return { fleets: [...fleets], bosses };
 }
 
 // The Game for the run's chapter. With a home keep already chosen it waits in
@@ -164,7 +187,7 @@ export function chapterGame(run, { cfg = CONFIG, touch = false } = {}) {
     touch,
     coast,
     map: coastsOf(run.seed, cfg)[coast],
-    run: { chapter: run.chapter, opening: run.opening, left: keepsLeft(run), tide: tideAfter(run, run.chapter, cfg), carry: run },
+    run: { chapter: run.chapter, opening: run.opening, left: keepsLeft(run), tide: tideAfter(run, run.chapter, cfg), carry: run, ...timeBreak(run, run.chapter, cfg) },
   });
 }
 
@@ -173,7 +196,7 @@ export function chapterGame(run, { cfg = CONFIG, touch = false } = {}) {
 export function endChapter(run, game, cfg = CONFIG) {
   run.score = game.score;
   run.sunk += game.sunk;
-  run.bosses += game.bossFate === 'sunk' ? 1 : 0;
+  run.bosses += game.bossesSunk;
   run.rounds += game.round;
   run.secs += game.played;
   run.fallen = game.keeps.filter((k) => k.ruined).map((k) => k.id);
@@ -185,6 +208,7 @@ export function endChapter(run, game, cfg = CONFIG) {
   run.charge = game.power.charge;
   run.owed = 0;
   run.drowned = null;
+  run.offer = false;
 
   if (game.result === 'won') {
     const tide = tideAfter(run, run.chapter, cfg);
@@ -198,7 +222,8 @@ export function endChapter(run, game, cfg = CONFIG) {
     }
     run.chapter++;
     run.tries = 0;
-    run.opening = tide ? 'flood' : 'age';
+    run.opening = tide ? 'flood' : run.chapter === STAGE_COUNT + 1 ? 'break' : 'age';
+    run.offer = canRebuild(run).length > 0 && game.bossesSunk === game.bossEras.length;
     return 'next';
   }
   if (!run.fallen.includes(run.home)) run.fallen.push(run.home);
@@ -210,11 +235,30 @@ export function endChapter(run, game, cfg = CONFIG) {
   return 'crown';
 }
 
+// The fallen keeps that have not been rebuilt before.
+export const canRebuild = (run) => run.fallen.filter((id) => !run.rebuilt?.includes(id));
+
+// Raises the fallen keep nearest the home keep again, bare, for this chapter's
+// upgrade. False if that hasn't been earned.
+export function rebuildKeep(run, cfg = CONFIG) {
+  const choice = canRebuild(run);
+  if (!run.offer || !choice.length) return false;
+  const { keeps } = coastsOf(run.seed, cfg)[coastOf(run.chapter, cfg)];
+  const home = keeps[run.home]; // a keep's id is its place in the list
+  const far = (id) => Math.hypot(keeps[id].x - home.x, keeps[id].y - home.y);
+  const back = choice.reduce((a, b) => (far(b) < far(a) ? b : a));
+  run.fallen = run.fallen.filter((id) => id !== back);
+  run.rebuilt = [...(run.rebuilt || []), back];
+  run.offer = false;
+  run.forgone = run.chapter;
+  return true;
+}
+
 // A run already at `chapter`, with a bare castle, for trying out later eras.
 export function runAt(chapter, seed, cfg = CONFIG) {
   const n = cfg.grid.w * cfg.grid.h;
   const flood = chapter > 1 && coastOf(chapter, cfg) !== coastOf(chapter - 1, cfg);
-  return { ...newRun(seed), chapter, home: 1, structures: Array(n).fill(0), scorch: Array(n).fill(0), owed: 3, opening: flood ? 'flood' : 'age', drowned: { walls: [], weapons: [] } };
+  return { ...newRun(seed), chapter, home: 1, structures: Array(n).fill(0), scorch: Array(n).fill(0), owed: 3, opening: flood ? 'flood' : chapter === STAGE_COUNT + 1 ? 'break' : 'age', drowned: { walls: [], weapons: [] } };
 }
 
 // ---- keeping it --------------------------------------------------------------

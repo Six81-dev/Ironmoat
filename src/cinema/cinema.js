@@ -2,7 +2,7 @@ import { PHASE } from '../game.js';
 import { makeSight } from './sight.js';
 import { Recorder, standIn } from './recorder.js';
 import { replayFilm } from './replay.js';
-import { arrivalFilm, wallsFilm, floodFilm, ageFilm, withFlagship, fallenFilm } from './moments.js';
+import { arrivalFilm, wallsFilm, floodFilm, ageFilm, breakFilm, withFlagship, fallenFilm } from './moments.js';
 import { fleetFilm, bannersFilm, runLeft } from './shots.js';
 
 // Plays the short films in the gaps between phases. While one runs the game
@@ -119,6 +119,7 @@ export class Cinema {
     if (phase === PHASE.ARM && !g.lastMend) {
       const opening = g.run?.opening;
       if (opening === 'flood') return floodFilm(o);
+      if (opening === 'break') return breakFilm(o);
       if (opening === 'age') return ageFilm(o);
       const film = wallsFilm(o);
       if (opening === 'crown' && film) film.shots[0].caption = { part: 'crown' };
@@ -134,6 +135,7 @@ export class Cinema {
   start(film) {
     this.film = film;
     this.time = 0;
+    this.struck = -1;
     this.index = -1;
     this.shotStart = 0;
     this.secs = film.shots.reduce((a, s) => a + s.secs, 0);
@@ -153,6 +155,7 @@ export class Cinema {
     if (this.time >= this.secs) return this.end();
     this.pose();
     this.playCues(this.time);
+    this.playStrikes();
     if (this.film.smoke) this.view.smoulder(this.film.smoke, dt);
     return [];
   }
@@ -162,6 +165,16 @@ export class Cinema {
     if (!due.length) return;
     this.cues = this.cues.filter((c) => c.at > until);
     this.sound.handleEvents(due.map((c) => c.e), this.game);
+  }
+
+  // Lightning at set moments of the film.
+  playStrikes() {
+    const due = this.film.strikes?.filter((s) => s.at > this.struck && s.at <= this.time) || [];
+    this.struck = this.time;
+    if (!due.length) return;
+    const events = due.map(({ x, y }) => ({ type: 'lightning', x, y, ship: null }));
+    this.view.handleEvents(events);
+    this.sound.handleEvents(events, this.game);
   }
 
   pose() {
@@ -182,6 +195,7 @@ export class Cinema {
     if (shot.scene) view.showGame(shot.scene(t));
     view.poseFilm(shot.at(t));
     if (film.flood) view.floodTo(film.flood(this.time / this.secs));
+    if (film.rift) view.rift = film.rift(this.time / this.secs);
     if (film.walls) view.raiseWalls(film.walls.center, this.time / film.walls.secs);
     if (film.runs) {
       const left = film.run ? runLeft((this.time - film.run.from) / film.run.secs) : runLeft(this.time / this.secs);
@@ -235,7 +249,8 @@ export class Cinema {
 
   end() {
     this.playCues(Infinity); // a skipped film still sounds its cues
-    const { last } = this.film;
+    const { last, rift } = this.film;
+    if (rift) this.view.rift = 1;
     this.film = null;
     this.part = null;
     this.rate = 1;

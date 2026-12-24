@@ -327,16 +327,21 @@ export const CONFIG = {
 
   // The Last Keep, the endless run (see lastkeep.js). `coasts` is the shape of
   // the land in each chapter; the last one stays. A keep that takes the crown
-  // gets `crownArm` weapons. `ease` softens every chapter: ships to sink added,
+  // gets `crownArm` weapons. `ease` tunes every chapter: ships to sink added,
   // seconds added to Mend, the share of barges, and the time between a ship's
   // shots (`touchFire` on top of it for fingers). Each chapter past the last
   // era adds `quota` ships to sink and `ships` to every wave, and takes the
   // share `shipFire` off that time, down to `fastest`.
+  // There time is broken: ships come from two eras at least `apart` from each
+  // other, `first` to begin with, each with its boss. From chapter `trio` on
+  // a third boss joins them. Bosses that come together take the share `hits`
+  // of their usual hits.
   lastKeep: {
     coasts: ['shore', 'shore', 'peninsula', 'peninsula', 'broadIsland', 'narrowIsland'],
     crownArm: 4,
-    ease: { quota: 0, mend: 0, barges: 1, shipFire: 1, touchFire: 1.1 },
+    ease: { quota: 3, mend: -2, barges: 1.2, shipFire: 0.8, touchFire: 1.1 },
     beyond: { quota: 2, ships: 0.5, shipFire: 0.06, fastest: 0.4 },
+    timeBreak: { first: [1, 6], apart: 2, trio: 10, hits: 1 },
   },
 
   // What the special powers share (see powers.js). The meter is full once
@@ -392,6 +397,12 @@ export const CONFIG = {
     reach: { tiles: 4, under: 26 }, // not offered to weapons that reach this far
     braced: { hits: 2 },
     masons: { stones: 3 },
+    // The second versions, in The Last Keep.
+    crews2: { time: 0.6 },
+    heavy2: { every: 3 },
+    blast2: { splash: 0.15 },
+    braced2: { hits: 2 },
+    masons2: { stones: 3 },
   },
 
   fleet: {

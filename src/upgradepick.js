@@ -1,4 +1,4 @@
-import { UPGRADES, effectOf } from './upgrades.js';
+import { UPGRADES, effectOf, firstOf } from './upgrades.js';
 
 // The upgrade cards: three on offer, with what each would change right now.
 
@@ -11,7 +11,7 @@ export const UPGRADE_ICONS = {
   masons: '<path d="M3 20h18M3 14h18M3 8h18M8 8v6M16 8v6M12 14v6M3 8v12M21 8v12"/>',
 };
 
-export const upgradeIcon = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true">${UPGRADE_ICONS[id]}</svg>`;
+export const upgradeIcon = (id) => `<svg viewBox="0 0 24 24" aria-hidden="true">${UPGRADE_ICONS[firstOf(id)]}</svg>`;
 
 // What picking one costs, for the line under the title.
 export function costLine(game) {
