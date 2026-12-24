@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PHASE_ART, TOAST_ICONS, TIPS } from '../src/art.js';
 import { CONFIG } from '../src/config.js';
+import { FAMILIES, armsArt, bannerArt, loadFamily, saveFamily } from '../src/families.js';
 
 // Every painting the game asks for must be in public/art.
 const art = (p) => fileURLToPath(new URL(`../public/art/${p}`, import.meta.url));
@@ -32,5 +33,26 @@ describe('artwork files', () => {
     for (const t of Object.values(TOAST_ICONS)) has(`toast/${t}.webp`);
     for (const t of Object.keys(TIPS)) has(`tip/${t}.webp`);
     for (const f of ['crest-fallen.webp', 'crest-victory.webp', 'sapper-landing.webp', 'share.jpg', 'icon-48.png', 'icon-180.png']) has(f);
+  });
+
+  it('has a banner and arms for every family', () => {
+    for (const id of Object.keys(FAMILIES)) {
+      has(bannerArt(id));
+      has(armsArt(id));
+    }
+  });
+});
+
+describe('the chosen family', () => {
+  it('is remembered, and anything unknown is ignored', () => {
+    const kept = new Map();
+    const store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+    expect(loadFamily(store)).toBe(null);
+    saveFamily('smallwood', store);
+    expect(loadFamily(store)).toBe('smallwood');
+    saveFamily('nobody', store);
+    expect(loadFamily(store)).toBe('smallwood');
+    kept.set([...kept.keys()][0], 'toString');
+    expect(loadFamily(store)).toBe(null);
   });
 });

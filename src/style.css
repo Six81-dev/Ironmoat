@@ -497,6 +497,23 @@ body.film .touch-buttons button { pointer-events: none; }
   .coast-card canvas { width: 42%; flex: none; }
 }
 
+/* ---- choosing a family --------------------------------------------------- */
+/* The banners are 3:4 and as large as fit side by side; 150px is the title and
+   the way back. */
+.family-box { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 2.4vmin, 20px); }
+.family-box h1 {
+  margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(22px, 5vmin, 40px); letter-spacing: 0.06em; line-height: 1.1; text-align: center;
+  color: var(--gold-hi); text-shadow: 0 2px 4px #000, 0 0 18px rgba(0, 0, 0, 0.9);
+}
+#family-cards { display: flex; gap: clamp(10px, 3vw, 32px); --w: min(44vw, 420px, (100vh - 150px) * 0.75); --w: min(44vw, 420px, (100dvh - 150px) * 0.75); }
+#family-cards .family-card { width: var(--w); margin: 0; padding: 0; overflow: hidden; background: #e9d9b4; border: 2px solid var(--gold-lo); border-radius: 12px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6); }
+.family-card img { display: block; width: 100%; height: auto; }
+#family-cards .family-card:hover, #family-cards .family-card:focus-visible, #family-cards .family-card.last { border-color: var(--gold-hi); box-shadow: 0 0 0 3px rgba(233, 196, 106, 0.55), 0 14px 36px rgba(0, 0, 0, 0.6); outline: none; }
+#family-back { margin: 0; background: var(--glass-flat); }
+@media (orientation: portrait) and (max-width: 700px) {
+  #family-cards { flex-direction: column; --w: min(80vw, (100vh - 170px) * 0.375); --w: min(80vw, (100dvh - 170px) * 0.375); }
+}
+
 /* ---- weapon upgrades ------------------------------------------------------ */
 #upgrade-btn {
   position: fixed; right: calc(14px + var(--safe-r)); bottom: calc(70px + var(--safe-b)); margin: 0; padding: 9px 18px 9px 12px; display: flex; align-items: center; gap: 8px;
@@ -556,4 +573,6 @@ body.film #edge-arrows { display: none; }
   .coast-words { gap: 2px; }
   .coast-words > b { font-size: 15px; }
   #coast-back { margin-top: 8px; padding: 6px 28px; font-size: 14px; }
+  #family-cards { --w: min(44vw, (100vh - 112px) * 0.75); --w: min(44vw, (100dvh - 112px) * 0.75); }
+  #family-back { padding: 6px 28px; font-size: 14px; }
 }

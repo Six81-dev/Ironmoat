@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { pbr, clonePbr } from './materials.js';
-import { keepGeometry, KEEP } from './keep.js';
+import { keepGeometry, KEEP, FLAG } from './keep.js';
 
 // Every model in Ironmoat is built here from primitives, with PBR materials
 // painted in code. No model or image files.
@@ -143,10 +143,10 @@ export function makeKeep() {
   g.add(part(geo.poles, MATS.woodDark));
   const cloth = part(geo.cloth, roofMat);
   g.add(cloth);
-  g.add(part(new THREE.SphereGeometry(0.045, 10, 8), MATS.gold, 0, KEEP.donjonTop + 1.07, 0));
-  const flagGeo = new THREE.PlaneGeometry(0.85, 0.46, 12, 4);
-  flagGeo.translate(0.425, 0, 0);
-  const flag = part(flagGeo, flagMat, 0.02, KEEP.donjonTop + 0.8, 0);
+  g.add(part(new THREE.SphereGeometry(0.045, 10, 8), MATS.gold, 0, KEEP.poleTop + 0.02, 0));
+  const flagGeo = new THREE.PlaneGeometry(FLAG.w, FLAG.h, 12, 4);
+  flagGeo.translate(FLAG.w / 2, 0, 0);
+  const flag = part(flagGeo, flagMat, 0.02, FLAG.y, 0);
   flag.userData.base = Float32Array.from(flagGeo.attributes.position.array);
   g.add(flag);
   return { group: g, roofs: [cloth, windows], roofMat, flag, flagMat, bodyMat };

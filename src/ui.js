@@ -2,6 +2,7 @@ import { PHASE } from './game.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT } from './eras.js';
 import { chapterName } from './lastkeep.js';
+import { FAMILIES, armsArt, bannerArt } from './families.js';
 import { SIDES } from './coasts.js';
 import { STORM, NIGHT } from './weather.js';
 import { UPGRADES } from './upgrades.js';
@@ -273,6 +274,7 @@ export class UI {
       this.el.hud.classList.remove('hidden');
       fn();
     };
+    preload(...Object.keys(FAMILIES).flatMap((id) => [bannerArt(id), armsArt(id)]));
     $('start-btn').onclick = leave(() => onStart(chosen));
     if (!lastKeep) return;
     const { saved, scores, onResume } = lastKeep;

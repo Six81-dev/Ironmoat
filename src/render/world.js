@@ -29,7 +29,8 @@ import { makeFlood } from './flood.js';
 import { makePost } from './post.js';
 import { quality } from './quality.js';
 
-import { KEEP } from './keep.js';
+import { FLAG } from './keep.js';
+import { familyFlag } from './familyflag.js';
 import { coreGeometry, sideGeometry, postGeometry, turretGeometry, wallParts } from './walls.js';
 import { flightPoint } from './flight.js';
 import { ResolutionGovernor } from './resolution.js';
@@ -157,6 +158,7 @@ export class WorldView {
     this.filmHome = null;
     this.realGame = null; // the game itself, while a film shows a stand-in
     this.shipShift = new Map(); // ship id -> [dx, dz] drawn away from its real place
+    this.family = null; // whose arms fly on the held keeps (families.js)
     this.flagRaise = null; // { id, k } while a won keep's flag goes up
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -967,11 +969,13 @@ export class WorldView {
       v.bodyMat.emissive.setHex(hover ? 0x5a5030 : 0x000000);
       const held = k.held && !k.ruined;
       v.roofMat.color.setHex(held ? COLORS.player : COLORS.neutralRoof);
+      // Held keeps fly the family's arms; the rest fly plain cloth.
+      v.flag.material = this.family && (held || k.home) ? familyFlag(this.family, k.home) : v.flagMat;
       v.flagMat.color.setHex(k.home ? 0xf2c230 : held ? COLORS.player : 0xe8e2d0);
       v.flag.rotation.y = Math.sin(this.time * 0.7 + i) * 0.2;
       waveFlag(v.flag, this.time, i);
       const up = this.flagRaise && this.flagRaise.id === k.id ? this.flagRaise.k : 1;
-      v.flag.position.y = KEEP.donjonTop + 0.8 - (1 - up) * 0.62;
+      v.flag.position.y = FLAG.y - (1 - up) * 0.62;
       if (k.ruined) {
         v.roofs.forEach((r) => (r.visible = false));
         v.flag.visible = false;

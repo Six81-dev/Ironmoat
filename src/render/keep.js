@@ -12,7 +12,12 @@ const T_TOP = 1.42;
 const DONJON = 0.86;
 const D_TOP = 2.3;
 
-export const KEEP = { towerTop: T_TOP, donjonTop: D_TOP, towerAt: T_AT };
+const POLE = 1.45; // the donjon's flagpole
+
+export const KEEP = { towerTop: T_TOP, donjonTop: D_TOP, towerAt: T_AT, poleTop: D_TOP + POLE + 0.05 };
+
+// The flag on the donjon, and the height of its middle when flying.
+export const FLAG = { w: 1.08, h: 0.9, y: KEEP.poleTop - 0.5 };
 
 let shared = null;
 
@@ -103,7 +108,7 @@ function build() {
   for (const x of [-0.11, -0.055, 0, 0.055, 0.11]) bars.push(new THREE.BoxGeometry(0.016, Math.abs(x) > 0.1 ? 0.42 : 0.5, 0.016).translate(x, 0.28, 0.9));
   for (const y of [0.14, 0.25, 0.36]) bars.push(new THREE.BoxGeometry(0.3, 0.016, 0.016).translate(0, y, 0.905));
   // Flagpoles.
-  const poles = [new THREE.CylinderGeometry(0.018, 0.024, 1.0, 6).translate(0, D_TOP + 0.55, 0)];
+  const poles = [new THREE.CylinderGeometry(0.018, 0.026, POLE, 6).translate(0, D_TOP + POLE / 2 + 0.05, 0)];
   for (const z of [-T_AT, T_AT]) for (const x of [-T_AT, T_AT]) poles.push(new THREE.CylinderGeometry(0.012, 0.016, 0.62, 5).translate(x, T_TOP + 0.38, z));
 
   // Cloth in the holder's color: pennants on the towers, long banners beside
