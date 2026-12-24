@@ -196,6 +196,13 @@ button:hover { filter: brightness(1.08); }
 button:active { transform: translateY(1px) scale(0.98); }
 button.secondary { color: var(--ink); background: rgba(255, 255, 255, 0.05); border-color: rgba(241, 234, 217, 0.35); box-shadow: none; }
 
+/* The Last Keep on the title card. */
+.keep-mode { margin: 20px 0 4px; padding: 2px 18px 14px; border: 1px solid rgba(233, 196, 106, 0.35); border-radius: 12px; background: rgba(233, 196, 106, 0.06); }
+.keep-mode .buttons { margin-top: 10px; }
+.keep-mode p { margin: 6px 0 0; }
+.keep-mode #keep-best:empty { display: none; }
+.subbar > #tide-chip.hidden { display: none; }
+#tide-chip { color: #a9dbe6; }
 .scores { list-style: decimal; text-align: left; display: table; margin: 0 auto 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .scores .mine { color: var(--gold); font-weight: 600; }
 .scores .muted { list-style: none; color: var(--ink-dim); }

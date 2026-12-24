@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Ironmoat</title>
-    <meta name="claude:search" content="Ironmoat is a 3D castle-defense game played in the browser. You pick a home keep on a coastline, place weapons inside your walls, fire on an enemy fleet, then lay stone pieces to repair breaches and enclose more keeps. A skippable 44-second opening film shows every era in battle. A six-stage campaign advances your arsenal from catapults and trebuchets through cannons, mortars and field artillery to guided missiles, while the fleet grows from oared boats to steel warships. Stylized, physically based 3D models, terrain and water with smoke, fire, splash and explosion effects, all generated in code with Three.js. A wall-building, tower-defense and artillery strategy game." />
+    <meta name="claude:search" content="Ironmoat is a 3D castle-defense game played in the browser. You pick a home keep on a coastline, place weapons inside your walls, fire on an enemy fleet, then lay stone pieces to repair breaches and enclose more keeps. An opening film shows every era. A six-stage campaign advances your arsenal from catapults and trebuchets through cannons, mortars and field artillery to guided missiles, while the fleet grows from oared boats to steel warships. An endless mode, The Last Keep, holds one castle as the sea closes in. Stylized 3D models, terrain and water. A wall-building tower-defense game." />
     <link rel="icon" type="image/png" href="/art/icon-48.png" />
     <link rel="apple-touch-icon" href="/art/icon-180.png" />
     <meta name="theme-color" content="#0c0f14" />
@@ -42,7 +42,7 @@
           <div id="timer-text"></div>
         </div>
         <div class="stats">
-          <div><span>Stage</span><b id="stat-stage">1 / 6</b></div>
+          <div><span id="stat-stage-label">Stage</span><b id="stat-stage">1 / 6</b></div>
           <div><span>Score</span><b id="stat-score">0</b></div>
           <div><span>Sunk</span><b id="stat-sunk">0</b></div>
           <div><span>Waves</span><b id="stat-wave">0</b></div>
@@ -54,6 +54,7 @@
         <div id="stat-extra"></div>
         <div id="weather" class="hidden"><svg id="wind-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h10V5l8 7-8 7v-4.5H3z"/></svg><span id="weather-text"></span></div>
         <div id="upgrade-chip" class="hidden"></div>
+        <div id="tide-chip" class="hidden">Striped ground floods after this era</div>
       </div>
       <div id="boss-bar" class="hidden panel">
         <div class="boss-row"><b id="boss-name"></b><span id="boss-hits"></span></div>
@@ -131,6 +132,15 @@
         <div id="era-select" class="era-select"></div>
         <p id="era-detail" class="small era-detail"></p>
         <button id="start-btn">Begin</button>
+        <div class="keep-mode">
+          <h3>The Last Keep</h3>
+          <p class="small">An endless run. One castle must live through every era while the sea takes the land around it. Your three keeps are your lives, and upgrades last to the end.</p>
+          <div class="buttons">
+            <button id="keep-resume" class="hidden">Continue</button>
+            <button id="keep-start">Start a run</button>
+          </div>
+          <p id="keep-best" class="small"></p>
+        </div>
         <button id="opening-btn" class="secondary">Watch opening</button>
         <h3>High scores</h3>
         <ol id="title-scores" class="scores"></ol>
@@ -153,7 +163,7 @@
         <div id="over-score" class="big-score"></div>
         <p id="over-stats" class="small"></p>
         <div id="over-scores-box">
-          <h3>High scores</h3>
+          <h3 id="over-scores-title">High scores</h3>
           <ol id="over-scores" class="scores"></ol>
         </div>
         <div class="buttons">
@@ -178,7 +188,7 @@
         <h1>Choose an upgrade</h1>
         <p id="upgrade-cost" class="tag"></p>
         <div id="upgrade-cards"></div>
-        <p class="small">You get one per stage, and it lasts until the stage ends. The Arm clock waits while you choose.</p>
+        <p class="small"><span id="upgrade-lasts">You get one per stage, and it lasts until the stage ends.</span> The Arm clock waits while you choose.</p>
         <button id="upgrade-skip" class="secondary">Not now</button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { PHASE } from './game.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT } from './eras.js';
+import { chapterName } from './lastkeep.js';
 import { SIDES } from './coasts.js';
 import { STORM, NIGHT } from './weather.js';
 import { UPGRADES } from './upgrades.js';
@@ -233,7 +234,8 @@ export class UI {
   }
 
   // Title screen with an era picker; locked eras are greyed out.
-  showTitle(unlocked, onStart) {
+  // `lastKeep`: { saved, scores, onStart, onResume } for the endless run.
+  showTitle(unlocked, onStart, lastKeep = null) {
     this.renderScores($('title-scores'), loadHighScores(), -1);
     setBackdrop(this.el.title, 'title');
     this.el.title.classList.remove('hidden');
@@ -260,20 +262,32 @@ export class UI {
       detail.textContent = `Stage ${stage}: ${era.age} era. ${WEAPON_NOTES[era.id]}`;
     };
     select(unlocked);
-    const btn = $('start-btn');
-    const go = () => {
-      btn.removeEventListener('click', go);
+    const leave = (fn) => () => {
       this.el.title.classList.add('hidden');
       this.el.hud.classList.remove('hidden');
-      onStart(chosen);
+      fn();
     };
-    btn.addEventListener('click', go);
+    $('start-btn').onclick = leave(() => onStart(chosen));
+    if (!lastKeep) return;
+    const { saved, scores, onResume } = lastKeep;
+    const resume = $('keep-resume');
+    resume.classList.toggle('hidden', !saved);
+    if (saved) resume.textContent = `Continue · ${chapterName(saved.chapter)}`;
+    resume.onclick = leave(onResume);
+    const fresh = $('keep-start');
+    fresh.textContent = saved ? 'New run' : 'Start a run';
+    fresh.classList.toggle('secondary', !!saved);
+    fresh.onclick = leave(lastKeep.onStart);
+    $('keep-best').textContent = scores.length ? `Best: ${fmt(scores[0].score)} points · reached ${chapterName(scores[0].chapter)}` : '';
   }
 
   // Called when a new stage starts.
   setStage(game) {
     this.el.eraLabel.textContent = eraTitle(game.era);
-    this.el.stage.textContent = `${game.stage} / ${STAGE_COUNT}`;
+    $('stat-stage-label').textContent = game.run ? 'Chapter' : 'Stage';
+    this.el.stage.textContent = game.run ? game.run.chapter : `${game.stage} / ${STAGE_COUNT}`;
+    $('tide-chip').classList.toggle('hidden', !game.run?.tide);
+    $('upgrade-lasts').textContent = game.run ? 'You get one per chapter, and it lasts for the whole run.' : 'You get one per stage, and it lasts until the stage ends.';
     this.landingShown = false;
     this.el.powerIcon.innerHTML = POWER_ICONS[game.era.power.kind];
     this.el.power.setAttribute('aria-label', game.era.power.name);
@@ -415,6 +429,15 @@ export class UI {
     if (c.part === 'arrival') {
       title = `Era ${game.era.numeral} · ${game.era.age}`;
       sub = `${game.keeps.length} keeps on this coast`;
+    } else if (c.part === 'flood') {
+      title = 'The sea takes the land';
+      sub = eraTitle(game.era);
+    } else if (c.part === 'age') {
+      title = game.run.chapter > STAGE_COUNT ? `Chapter ${game.run.chapter}` : `Era ${game.era.numeral} · ${game.era.age}`;
+      sub = 'The castle stands. A stronger fleet is coming';
+    } else if (c.part === 'crown') {
+      title = 'The crown passes';
+      sub = game.run.left === 1 ? 'This is your last keep' : `${game.run.left} keeps left`;
     } else if (c.part === 'walls') {
       title = 'Your home keep';
       sub = 'The walls go up';
@@ -429,7 +452,7 @@ export class UI {
       title = `Era ${game.era.numeral} held`;
       sub = 'The fleet turns for home';
     } else if (c.part === 'fallen') {
-      title = 'The keeps have fallen';
+      title = game.run?.left > 1 ? 'Your home keep has fallen' : game.run ? 'The last keep has fallen' : 'The keeps have fallen';
       sub = `Era ${game.era.numeral} · Round ${game.round}`;
     } else if (c.part === 'breach') {
       title = c.total === 1 ? 'A gap in the walls' : `${c.total} gaps in the walls`;
@@ -586,6 +609,9 @@ export class UI {
           }
           break;
         }
+        case 'crownPassed':
+          this.toast('Your home keep is gone. The crown passes to another', 'bad', TOAST_ICONS.homeChosen);
+          break;
         case 'homeChosen':
           this.toast('Home keep chosen. Walls raised.', '', TOAST_ICONS.homeChosen);
           break;
@@ -697,7 +723,7 @@ export class UI {
     this.el.score.textContent = fmt(game.score);
     this.el.sunk.textContent = `${game.sunk} / ${game.cfg.fleet.quota}`;
     this.el.wave.textContent = `${game.wavesSpawned} / ${game.cfg.fleet.waves}`;
-    this.el.keeps.textContent = `${game.heldKeeps().length} / ${game.keeps.length}`;
+    this.el.keeps.textContent = `${game.heldKeeps().length} / ${game.run ? game.keeps.filter((k) => !k.ruined).length : game.keeps.length}`;
     let extra = '';
     if (game.phase === PHASE.ARM) extra = `${game.era.plural} to place: ${game.armLeft}`;
     else if (game.phase === PHASE.SIEGE) extra = `Loaded: ${game.readyCount()} / ${game.emplacements.length} · Ships afloat: ${game.shipsAfloat()}`;
@@ -757,15 +783,17 @@ export class UI {
   // The button that brings the cards back, and a chip for the one picked.
   updateUpgrade(game) {
     this.el.upgradeBtn.classList.toggle('hidden', !game.upgradeReady || game.choosing);
-    const { taken } = game.upgrade;
+    const { owned } = game.upgrade;
+    const taken = owned[owned.length - 1];
     const chip = this.el.upgradeChip;
     chip.classList.toggle('hidden', !taken || game.phase === PHASE.OVER);
     if (!taken) return;
     const now = game.phase === PHASE.SIEGE && game.heavyShot();
-    const text = now ? 'Heavy shot next' : UPGRADES[taken].name;
+    const text = now ? 'Heavy shot next' : owned.length > 1 ? `${owned.length} upgrades` : UPGRADES[taken].name;
     if (chip.dataset.text !== text) {
       chip.dataset.text = text;
-      chip.innerHTML = `${upgradeIcon(taken)}${text}`;
+      chip.innerHTML = (now ? ['heavy'] : owned).map(upgradeIcon).join('') + text;
+      chip.title = owned.map((id) => UPGRADES[id].name).join(', ');
       chip.classList.toggle('now', now);
     }
   }
@@ -818,6 +846,8 @@ export class UI {
     else if (phase === PHASE.ARM || phase === PHASE.MUSTER) this.tip(phase);
   }
 
+  // In The Last Keep `opts.run` is the run so far, and `opts.scores`, once it
+  // is over, { list, rank } of the best runs.
   // `opts.art`: backdrop key; `opts.crest`: 'victory' or 'fallen' for a crest
   // over the title; `opts.unlock`: stage number whose weapon to show.
   showOver(game, opts) {
@@ -838,8 +868,13 @@ export class UI {
     $('over-title').textContent = opts.title;
     $('over-sub').innerHTML = opts.sub;
     $('over-score').textContent = fmt(game.score);
-    $('over-stats').textContent = `Stage ${game.stage} · Ships sunk ${game.sunk} · Sappers stopped ${game.sappersKilled} · Rounds ${game.round}`;
-    $('over-scores-box').classList.toggle('hidden', !opts.record);
+    const { run } = opts;
+    $('over-stats').textContent = run
+      ? `${chapterName(opts.reached)} · Ships sunk ${run.sunk} · Bosses sunk ${run.bosses} · Rounds ${run.rounds} · ${Math.max(1, Math.round(run.secs / 60))} min`
+      : `Stage ${game.stage} · Ships sunk ${game.sunk} · Sappers stopped ${game.sappersKilled} · Rounds ${game.round}`;
+    $('over-scores-box').classList.toggle('hidden', !opts.record && !opts.scores);
+    $('over-scores-title').textContent = run ? 'Best runs' : 'High scores';
+    if (opts.scores) ({ list, rank } = opts.scores);
     this.renderScores($('over-scores'), list, rank);
     this.el.over.classList.remove('hidden');
     const primary = $('restart-btn');
@@ -867,7 +902,8 @@ export class UI {
       const li = document.createElement('li');
       if (i === highlight) li.className = 'mine';
       let how = s.result === 'won' ? 'held' : 'fell';
-      if (s.era) how = s.result === 'won' ? 'campaign won' : `fell in Era ${s.era}`;
+      if (s.chapter) how = `reached ${chapterName(s.chapter)}`;
+      else if (s.era) how = s.result === 'won' ? 'campaign won' : `fell in Era ${s.era}`;
       li.textContent = `${fmt(s.score)} · ${how} · ${s.date}`;
       el.appendChild(li);
     });

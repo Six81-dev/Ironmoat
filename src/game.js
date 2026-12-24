@@ -40,7 +40,9 @@ export class Game {
   // `score` carries over between stages, and `retry` applies the retry perks.
   // `touch` is for touch-screen play, which gets a longer Mend, and `coast` is
   // the coast type (see coasts.js), which shapes the map and scales the score.
-  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false, touch = false, coast = 'shore' } = {}) {
+  // A chapter of The Last Keep (see lastkeep.js) brings its own `map`, and `run`:
+  // { chapter, opening, left, tide, carry } with what the castle carries in.
+  constructor({ seed = (Math.random() * 2 ** 32) >>> 0, cfg = CONFIG, stage = 1, score = 0, retry = false, touch = false, coast = 'shore', map = null, run = null } = {}) {
     cfg = stageConfig(cfg, stage, { retry, touch, coast });
     this.cfg = cfg;
     this.era = cfg.era;
@@ -49,7 +51,8 @@ export class Game {
     this.retry = retry;
     this.seed = seed >>> 0;
     this.rng = makeRng(this.seed ^ 0x9e3779b9);
-    this.map = generateMap(this.seed, cfg);
+    this.map = map ?? generateMap(this.seed, cfg);
+    this.run = run;
     this.w = this.map.w;
     this.h = this.map.h;
     const n = this.w * this.h;
@@ -97,7 +100,7 @@ export class Game {
     this.bossFate = null; // 'sunk' or 'escaped' once the boss is dealt with
     this.power = makePower(); // see powers.js
     this.weather = makeWeather(cfg, this.seed, stage); // see weather.js
-    this.upgrade = makeUpgrade(cfg, this.seed); // see upgrades.js
+    this.upgrade = makeUpgrade(cfg, this.seed, run?.carry.upgrades); // see upgrades.js
     this.choosing = false; // the upgrade cards are up, and the Arm clock waits
     this.shotsFired = 0;
     this.sunk = 0;
@@ -126,10 +129,61 @@ export class Game {
     this.stonesBonus = 0; // of stonesGiven, the extras that score nothing unused
     this.stonesForKeeps = 0; // of those, the open-keep bonus
     this.mendPlaced = new Set();
+    this.armOwed = 0; // weapons the sea took, to place again in the first Arm
     this.events = [];
     this.sapperField = null;
     this.sapperFieldKey = '';
     this.lastMend = null;
+    this.played = 0; // seconds of play, for the run's record
+    if (run?.carry.home != null) this.carryIn(run.carry);
+  }
+
+  // Sets the castle up as the last chapter left it. The weapons are this era's,
+  // in good repair, and the home keep always starts walled in.
+  carryIn(c) {
+    for (const k of this.keeps) {
+      k.ruined = c.fallen.includes(k.id);
+      k.home = k.id === c.home;
+    }
+    this.upgrade.owned = [...c.upgrades];
+    for (const id of c.upgrades) applyUpgrade(this, id);
+    this.power.charge = c.charge;
+    this.armOwed = c.owed;
+    const n = this.w * this.h;
+    for (let i = 0; i < n; i++) {
+      const dry = this.map.terrain[i] === T.LAND;
+      if (c.scorch[i] && dry) this.scorch[i] = c.scorch[i];
+      if (c.structures[i] && dry && this.structures[i] === S.NONE) this.setStructure(i, S.WALL);
+    }
+    for (const e of c.weapons) this.addEmplacement(e.x, e.y, e.facing);
+    this.recomputeClaim();
+    this.updateHeld();
+    const home = this.keeps.find((k) => k.home);
+    if (home.held) return;
+    this.buildRing(home);
+    this.recomputeClaim();
+    this.updateHeld();
+    if (home.held) return;
+    // A weapon stands where the wall must go: it is handed back to place again.
+    const { x0, y0, x1, y1 } = home.ring;
+    for (const e of [...this.emplacements]) {
+      const on = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && (x === x0 || x === x1 || y === y0 || y === y1);
+      if (![0, 1].some((dy) => [0, 1].some((dx) => on(e.x + dx, e.y + dy)))) continue;
+      this.removeEmplacement(e, 'moved');
+      this.armOwed++;
+    }
+    this.buildRing(home);
+    this.recomputeClaim();
+    this.updateHeld();
+    this.events = [];
+  }
+
+  // Starts a chapter whose home keep is already chosen.
+  takeUp() {
+    if (this.phase !== PHASE.MUSTER || !this.keeps.some((k) => k.home)) return false;
+    this.firstArm = this.run.opening === 'crown';
+    this.enterArm();
+    return true;
   }
 
   // ---- helpers -----------------------------------------------------------
@@ -159,6 +213,11 @@ export class Game {
   // Points for something worth `n`, with the coast's bonus.
   points(n) {
     return Math.round(n * this.coast.score);
+  }
+
+  // How far in the player is, for the points that grow with it.
+  get rank() {
+    return this.run?.chapter ?? this.stage;
   }
 
   setScorch(i, rounds) {
@@ -285,11 +344,13 @@ export class Game {
     const a = this.cfg.arm;
     let grant;
     if (this.firstArm) {
-      grant = a.firstArm;
+      grant = this.run?.opening === 'crown' ? this.cfg.lastKeep.crownArm : a.firstArm;
     } else {
       grant = 0;
       for (const k of this.heldKeeps()) grant += k.home ? a.homeKeep : a.otherKeep;
     }
+    grant += this.armOwed;
+    this.armOwed = 0;
     this.firstArm = false;
     this.armLeft = grant;
     this.armGranted = grant;
@@ -315,6 +376,15 @@ export class Game {
 
   placeEmplacement(x, y) {
     if (!this.canPlaceEmplacement(x, y)) return false;
+    const e = this.addEmplacement(x, y);
+    this.armLeft--;
+    this.emit('emplPlaced', { id: e.id, x: x + 1, y: y + 1 });
+    if (this.armLeft === 0) this.armEndDelay = 0.8;
+    return true;
+  }
+
+  // Stands one of the era's weapons on the 2 x 2 tiles from (x, y).
+  addEmplacement(x, y, facing = -Math.PI / 2) {
     const e = {
       id: this.nextId++,
       x,
@@ -325,15 +395,12 @@ export class Game {
       ready: true,
       inFlight: 0,
       reloadLeft: 0,
-      facing: -Math.PI / 2,
+      facing,
     };
     this.emplacements.push(e);
     for (let dy = 0; dy < 2; dy++)
       for (let dx = 0; dx < 2; dx++) this.setStructure(this.idx(x + dx, y + dy), S.EMPL, e.id);
-    this.armLeft--;
-    this.emit('emplPlaced', { id: e.id, x: x + 1, y: y + 1 });
-    if (this.armLeft === 0) this.armEndDelay = 0.8;
-    return true;
+    return e;
   }
 
   // True while a weapon placement can be traded for an upgrade.
@@ -352,6 +419,7 @@ export class Game {
     if (!this.upgradeReady || !this.upgrade.cards.includes(id)) return false;
     this.choosing = false;
     this.upgrade.taken = id;
+    this.upgrade.owned.push(id);
     applyUpgrade(this, id);
     this.armLeft--;
     if (this.armLeft === 0) this.armEndDelay = 0.8;
@@ -359,10 +427,15 @@ export class Game {
     return true;
   }
 
+  // This stage's upgrade, or in The Last Keep any taken so far in the run.
+  hasUpgrade(id) {
+    return this.upgrade.owned.includes(id);
+  }
+
   // Every fourth shot is heavy once that upgrade is in. `ahead` counts from the
   // next shot to be fired.
   heavyShot(ahead = 0) {
-    return this.upgrade.taken === 'heavy' && (this.shotsFired + ahead + 1) % this.cfg.upgrades.heavy.every === 0;
+    return this.hasUpgrade('heavy') && (this.shotsFired + ahead + 1) % this.cfg.upgrades.heavy.every === 0;
   }
 
   endArm() {
@@ -461,7 +534,7 @@ export class Game {
       const [wx, wy] = windDrift(this, dur);
       const heavy = this.heavyShot();
       this.shotsFired++;
-      if (this.upgrade.taken === 'crews' && k === burst - 1) e.quickLeft = readyIn(this, k * (w.burstGap || 0) + dur + w.reload);
+      if (this.hasUpgrade('crews') && k === burst - 1) e.quickLeft = readyIn(this, k * (w.burstGap || 0) + dur + w.reload);
       this.projectiles.push({
         id: this.nextId++,
         owner: 'player',
@@ -896,7 +969,7 @@ export class Game {
 
   playerImpact(p) {
     const e = this.emplacements.find((x) => x.id === p.emplId);
-    if (e && this.upgrade.taken !== 'crews') {
+    if (e && !this.hasUpgrade('crews')) {
       e.inFlight = Math.max(0, e.inFlight - 1);
       if (e.inFlight === 0) {
         e.reloadLeft = this.weapon.reload;
@@ -930,7 +1003,7 @@ export class Game {
     s.sinking = 0.0001;
     this.sunk++;
     const sc = this.cfg.score;
-    const points = this.points(sc.shipPerHit * s.maxHits + (s.boss ? sc.boss * this.stage : 0));
+    const points = this.points(sc.shipPerHit * s.maxHits + (s.boss ? sc.boss * this.rank : 0));
     this.score += points;
     if (s.boss) {
       this.bossFate = 'sunk';
@@ -1110,7 +1183,7 @@ export class Game {
     // stones and seconds, so walling in another keep is within reach.
     const bonus = mendBonus(this.openKeeps().length, this.cfg.mend);
     // Master masons bring their own, which score nothing unused either.
-    const masons = this.upgrade.taken === 'masons' ? this.cfg.upgrades.masons.stones : 0;
+    const masons = this.hasUpgrade('masons') ? this.cfg.upgrades.masons.stones : 0;
     this.stonesForKeeps = bonus.stones;
     this.stonesBonus = bonus.stones + masons;
     this.stonesLeft = this.stonesGiven = stoneBudget(this.wallsLost, this.cfg.mend) + this.stonesBonus;
@@ -1137,16 +1210,22 @@ export class Game {
     return this.structures[i] === S.WALL ? this.cfg.sapper.wallCost : 1;
   }
 
+  // Whether sappers go for a keep. In The Last Keep every keep is a life, so
+  // they leave alone the ones the player has yet to use.
+  raided(k) {
+    return !k.ruined && (!this.run || k.home || k.held);
+  }
+
   // Distance-to-nearest-keep field, rebuilt whenever walls change or the phase flips.
   getSapperField() {
-    const key = this.structVersion + ':' + this.phase + ':' + this.keeps.filter((k) => k.ruined).length;
+    const key = this.structVersion + ':' + this.phase + ':' + this.keeps.map((k) => (this.raided(k) ? 1 : 0)).join('');
     if (this.sapperField && this.sapperFieldKey === key) return this.sapperField;
     const { w, h } = this;
     const INF = 1e9;
     const dist = new Float64Array(w * h).fill(INF);
     const heap = new MinHeap();
     for (const k of this.keeps) {
-      if (k.ruined) continue;
+      if (!this.raided(k)) continue;
       for (let y = k.y - 1; y <= k.y + 2; y++) {
         for (let x = k.x - 1; x <= k.x + 2; x++) {
           const corner = (x === k.x - 1 || x === k.x + 2) && (y === k.y - 1 || y === k.y + 2);
@@ -1184,7 +1263,7 @@ export class Game {
 
   adjacentKeep(sp) {
     for (const k of this.keeps) {
-      if (k.ruined) continue;
+      if (!this.raided(k)) continue;
       const nearX = sp.x >= k.x - 1 && sp.x <= k.x + 2;
       const nearY = sp.y >= k.y - 1 && sp.y <= k.y + 2;
       const corner = (sp.x === k.x - 1 || sp.x === k.x + 2) && (sp.y === k.y - 1 || sp.y === k.y + 2);
@@ -1401,6 +1480,7 @@ export class Game {
       }
     }
     this.updateHeld();
+    this.passCrown();
     let keepPts = 0;
     const held = this.heldKeeps();
     for (const k of held) keepPts += this.points(k.home ? sc.homeKeep : sc.keep);
@@ -1427,12 +1507,23 @@ export class Game {
     if (held.length === 0) {
       this.finish('lost');
     } else if (this.stageWon) {
-      this.score += this.points(sc.stageClear * this.stage);
+      this.score += this.points(sc.stageClear * this.rank);
       this.finish('won');
     } else {
       if (this.wavesSpawned < f.waves) this.spawnWave();
       this.enterArm();
     }
+  }
+
+  // In The Last Keep a home keep wrecked by sappers is gone for good. If the
+  // player holds another, it takes over at once.
+  passCrown() {
+    const home = this.run && this.keeps.find((k) => k.home);
+    const heir = home?.ruined && this.keeps.find((k) => k.held);
+    if (!heir) return;
+    home.home = false;
+    heir.home = true;
+    this.emit('crownPassed', { keep: heir.id });
   }
 
   decayScorch() {
@@ -1472,6 +1563,7 @@ export class Game {
       return;
     }
     this.phaseTime -= dt;
+    this.played += dt;
     this.updateSinking(dt);
     switch (this.phase) {
       case PHASE.ARM:

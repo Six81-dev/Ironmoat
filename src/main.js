@@ -9,6 +9,7 @@ import { setBackdrop } from './art.js';
 import { Input } from './input.js';
 import { CONFIG } from './config.js';
 import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
+import { newRun, runAt, chapterGame, endChapter, keepsLeft, chapterName, coastsOf, coastOf, saveRun, clearRun, loadRun, saveRunScore, loadRunScores } from './lastkeep.js';
 import { coastFor, coastOffers } from './coasts.js';
 import { pickCoast } from './coastpick.js';
 import { EdgeArrows } from './edgearrows.js';
@@ -271,24 +272,34 @@ function hideLoading() {
   setTimeout(() => el.remove(), 900);
 }
 
+// The Last Keep run in progress (see lastkeep.js), or null in the campaign.
+let run = null;
+
 const randomSeed = () => (Math.random() * 2 ** 32) >>> 0;
+
+// Puts a new game on the screen and in the player's hands. `before` is the map
+// the sea is about to change, if a film is to show it.
+function enter(next, before = null) {
+  game = next;
+  overShown = false;
+  paused = false;
+  hideUpgrades();
+  cinema.setGame(game);
+  view.setGame(game, { before });
+  input.setGame(game);
+  ui.setStage(game);
+  sound.setGame(game);
+  if (params.has('debug')) window.ironmoat = { game, view, campaign, run, input, audio, sound, cinema, opening };
+  input.enabled = true;
+}
 
 function startStage({ stage, score, retry = false, seed, coast }) {
   campaign.stage = stage;
   campaign.startScore = score;
   campaign.seed = seed;
   campaign.coast = coast;
-  game = new Game({ seed, stage, score, retry, touch, coast });
-  overShown = false;
-  paused = false;
-  hideUpgrades();
-  cinema.setGame(game);
-  view.setGame(game);
-  input.setGame(game);
-  ui.setStage(game);
-  sound.setGame(game);
-  if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound, cinema, opening };
-  input.enabled = true;
+  run = null;
+  enter(new Game({ seed, stage, score, retry, touch, coast }));
   const sub = retry ? `Retry · ${campaign.retries} left after this` : `Stage ${stage} of ${STAGE_COUNT} · ${coastFor(coast).name} · choose your home keep`;
   // The painting gives way to the coast itself, seen from the sea. A retry
   // goes straight back to work.
@@ -320,7 +331,91 @@ function chooseCoast({ stage, score, seed = null, onBack = null }) {
   pickCoast({ stage, options, onPick: start, onBack });
 }
 
+// ---- The Last Keep ---------------------------------------------------------
+
+// #keepN, like #eraN, tries out a later chapter.
+const hashKeep = Number(/^#keep(\d+)$/.exec(location.hash)?.[1]);
+
+function startRun(r) {
+  if (opening.playing) opening.finish(); // begun while the film was still fading out
+  run = r;
+  startChapter();
+}
+
+function startChapter() {
+  const flood = run.opening === 'flood' && cinema.mode !== 'off';
+  const next = chapterGame(run, { touch });
+  enter(next, flood ? coastsOf(run.seed)[coastOf(run.chapter - 1)] : null);
+  if (run.home === null) {
+    cinema.arrive();
+    ui.eraIntro(game.stage, cinema.playing ? 2.6 : 3.2);
+    ui.banner('The Last Keep', 'Hold through the ages · choose your home keep', 3);
+    ui.tip('muster');
+    return;
+  }
+  view.focusHome(game.keeps.find((k) => k.home));
+  if (run.opening !== 'crown') ui.eraIntro(game.stage, 1.8);
+  game.takeUp();
+  if (run.owed) ui.toast(`${run.owed} drowned ${run.owed === 1 ? 'weapon' : 'weapons'} to place again`, 'good');
+}
+
+function chapterOver() {
+  input.enabled = false;
+  const reached = run.chapter;
+  const next = endChapter(run, game);
+  const left = keepsLeft(run);
+  const goOn = (label, fn) => [label, () => { fn?.(); startChapter(); }];
+  if (next === 'over') {
+    clearRun();
+    endRun(reached);
+    return;
+  }
+  saveRun(run);
+  const keeps = left === 1 ? 'one keep' : `${left} keeps`;
+  if (next === 'next') {
+    const era = eraFor(run.chapter);
+    const weapons = reached < STAGE_COUNT ? `Your weapons will be rebuilt as ${era.plural.toLowerCase()}. ` : 'There is no new age to come, only stronger fleets. ';
+    ui.showOver(game, {
+      title: `${chapterName(reached)} held!`,
+      sub: `${weapons}${run.opening === 'flood' ? 'The sea is coming for the marked ground. ' : ''}You have ${keeps} left. The run is saved.`,
+      art: 'held',
+      crest: 'victory',
+      unlock: reached < STAGE_COUNT ? run.chapter : null,
+      run,
+      reached,
+      primary: goOn(`On to ${chapterName(run.chapter)}`),
+      secondary: ['Save and leave', toTitle],
+    });
+    return;
+  }
+  ui.showOver(game, {
+    title: 'Your home keep has fallen',
+    sub: `It is lost for good. The crown passes to another keep, with fresh walls and ${game.cfg.lastKeep.crownArm} ${game.era.plural.toLowerCase()}, and ${chapterName(reached)} begins again. ${left === 1 ? 'This is your last keep.' : `You have ${keeps} left.`}`,
+    art: 'fallen',
+    crest: 'fallen',
+    run,
+    reached,
+    primary: goOn('Pass the crown'),
+    secondary: ['Save and leave', toTitle],
+  });
+}
+
+function endRun(reached) {
+  ui.showOver(game, {
+    title: 'The last keep has fallen',
+    sub: reached > STAGE_COUNT ? `Your castle outlived every era and stood until chapter ${reached}.` : `Your castle stood until ${chapterName(reached)}, the ${eraFor(reached).age} age.`,
+    art: 'ended',
+    crest: 'fallen',
+    run,
+    reached,
+    scores: saveRunScore(run),
+    primary: ['Start a new run', () => startRun(newRun(randomSeed()))],
+    secondary: ['Main menu', toTitle],
+  });
+}
+
 function toTitle() {
+  run = null;
   input.enabled = false;
   hideLoading();
   showMenu();
@@ -329,11 +424,24 @@ function toTitle() {
 // `fade`: it comes up over the end of the opening film.
 function showMenu(fade = false) {
   document.getElementById('title-screen').classList.toggle('rising', fade);
-  ui.showTitle(loadUnlocked(), newCampaign);
+  const saved = loadRun();
+  ui.showTitle(loadUnlocked(), newCampaign, {
+    saved,
+    scores: loadRunScores(),
+    onResume: () => startRun(saved),
+    onStart: () => {
+      const seed = seedParam !== null ? Number(seedParam) : randomSeed();
+      startRun(hashKeep > 1 ? runAt(Math.min(hashKeep, 30), seed) : newRun(seed));
+    },
+  });
   sound.title(eraFor(loadUnlocked()).id);
 }
 
 function stageOver() {
+  if (run) {
+    chapterOver();
+    return;
+  }
   input.enabled = false;
   const g = game;
   if (g.result === 'won') {
@@ -417,8 +525,8 @@ function awaitOpening() {
   window.addEventListener('keydown', begin, true);
 }
 // Links that open a set map or era, and test runs, go straight to the menu.
-const direct = !params.has('opening') && (params.has('debug') || params.has('seed') || eraParam >= 1);
-if (params.has('debug')) window.ironmoat = { game, view, campaign, input, audio, sound, cinema, opening };
+const direct = !params.has('opening') && (params.has('debug') || params.has('seed') || eraParam >= 1 || hashKeep >= 1);
+if (params.has('debug')) window.ironmoat = { game, view, campaign, run, input, audio, sound, cinema, opening };
 if (openingSkipped() || direct || cinema.mode === 'off') toTitle();
 else awaitOpening();
 
