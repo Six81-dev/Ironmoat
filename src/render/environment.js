@@ -144,14 +144,26 @@ export class Environment {
     this.hemi.groundColor.setHex(L.hemiGround);
     this.hemi.intensity = L.hemiI;
 
-    if (this.envRT) this.envRT.dispose();
-    this.envRT = this.pmrem.fromScene(this.envScene, 0.02);
+    const kept = this.bakes?.get(stage);
+    if (this.envRT && !this.bakes) this.envRT.dispose();
+    this.envRT = kept || this.pmrem.fromScene(this.envScene, 0.02);
+    this.bakes?.set(stage, this.envRT);
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = L.env;
     this.scene.fog.color.setHex(L.fog);
     this.renderer.toneMappingExposure = L.exposure;
     this.sky.material.uniforms.sunGlow.value = 1;
     this.weatherKey = '0 0 0';
+  }
+
+  // While on, each era's baked sky is kept, so changing back to it is free.
+  keepBakes(on) {
+    if (on) {
+      this.bakes ||= new Map();
+      return;
+    }
+    for (const rt of this.bakes?.values() || []) if (rt !== this.envRT) rt.dispose();
+    this.bakes = null;
   }
 
   // Turns the era's light toward a storm or a night, 0..1 each; `flash` is
