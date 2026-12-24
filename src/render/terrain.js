@@ -211,6 +211,10 @@ uniform float gridAlpha;
 vec4 tw;
 vec4 wear;
 float strata;
+float tide(vec2 t) {
+  vec2 on = step(vec2(0.0), t) * step(t, gridSize - 1.0);
+  return mix(1.0, texture2D(tTiles, (t + 0.5) / gridSize).a, on.x * on.y);
+}
 float tiles(vec2 t) {
   return texture2D(tTiles, (t + 0.5) / gridSize).r;
 }
@@ -301,6 +305,16 @@ if (claimed > 0.5) {
 ground = mix(ground, ground * vec3(0.5, 0.72, 1.7), claimed * 0.85 * sweepOn);
 ground = mix(ground, claimColor * 1.3 + 0.1, edge * 0.75 * sweepOn);
 ground += vec3(0.06, 0.16, 0.5) * claimed * claimSweep.w * smoothstep(-1.6, -0.1, sweepAt) * sweepOn;
+// Ground the sea is about to take: damp, ruled with slanting lines, with a pale
+// tide mark along the edge that will be left.
+if (tile.a > 0.5) {
+  float stripe = smoothstep(0.32, 0.4, abs(fract((tp.x + tp.y) * 0.5) - 0.5));
+  float te = min(min(mix(1.0, tf.x, step(tide(ti + vec2(-1.0, 0.0)), 0.5)), mix(1.0, 1.0 - tf.x, step(tide(ti + vec2(1.0, 0.0)), 0.5))),
+                 min(mix(1.0, tf.y, step(tide(ti + vec2(0.0, -1.0)), 0.5)), mix(1.0, 1.0 - tf.y, step(tide(ti + vec2(0.0, 1.0)), 0.5))));
+  ground = mix(ground, ground * vec3(0.55, 0.8, 0.95), 0.6);
+  ground = mix(ground, vec3(0.2, 0.42, 0.5), stripe * 0.3);
+  ground = mix(ground, vec3(0.62, 0.86, 0.9), 0.85 * (1.0 - smoothstep(0.08, 0.2, te)));
+}
 vec2 gd = min(tf, 1.0 - tf);
 vec2 fw = fwidth(tp) * 1.2;
 float gl = 1.0 - min(smoothstep(0.0, fw.x + 0.01, gd.x), smoothstep(0.0, fw.y + 0.01, gd.y));
@@ -454,7 +468,10 @@ export function buildTerrain(game, field, stage = 1) {
 
   // Fast bilinear lookup on the mesh vertices, for effects and placement.
   const hv = new Float32Array(pos.count);
-  for (let i = 0; i < pos.count; i++) hv[i] = pos.getY(i);
+  const readHeights = () => {
+    for (let i = 0; i < pos.count; i++) hv[i] = pos.getY(i);
+  };
+  readHeights();
   const heightAt = (x, z) => {
     const u = Math.min(cols - 1.001, lineIndex(x, w));
     const v = Math.min(gz.length - 1.001, lineIndex(z, h));
@@ -474,16 +491,19 @@ export function buildTerrain(game, field, stage = 1) {
   const DW = W * DR;
   const DH = H * DR;
   const depth = new Uint8Array(DW * DH * 4);
-  for (let y = 0; y < DH; y++) {
-    for (let x = 0; x < DW; x++) {
-      const wx = -MARGIN + (x + 0.5) / DR;
-      const wz = -MARGIN + (y + 0.5) / DR;
-      const d = WATER_Y - heightAt(wx, wz);
-      const i = (y * DW + x) * 4;
-      depth[i] = Math.round(Math.min(1, Math.max(0, (d + 0.5) / 2.5)) * 255);
-      depth[i + 3] = 255;
+  const paintDepth = () => {
+    for (let y = 0; y < DH; y++) {
+      for (let x = 0; x < DW; x++) {
+        const wx = -MARGIN + (x + 0.5) / DR;
+        const wz = -MARGIN + (y + 0.5) / DR;
+        const d = WATER_Y - heightAt(wx, wz);
+        const i = (y * DW + x) * 4;
+        depth[i] = Math.round(Math.min(1, Math.max(0, (d + 0.5) / 2.5)) * 255);
+        depth[i + 3] = 255;
+      }
     }
-  }
+  };
+  paintDepth();
   const depthTex = new THREE.DataTexture(depth, DW, DH, THREE.RGBAFormat);
   depthTex.magFilter = depthTex.minFilter = THREE.LinearFilter;
   depthTex.needsUpdate = true;
@@ -498,6 +518,37 @@ export function buildTerrain(game, field, stage = 1) {
     wear,
     depthTex,
     bounds: { x0: -MARGIN, z0: -MARGIN, W, H },
+    // For the film of the sea taking the land: returns a function that puts
+    // the ground anywhere between how it lay in `before`, another height field
+    // (k = 0), and how it lies now (k = 1).
+    morphFrom(before) {
+      const parts = [[geo, 0], [farGeo, 0.06]].map(([g, sink]) => {
+        const old = g.clone();
+        shapeGround(old, before, sink);
+        const pair = (name) => ({ live: g.attributes[name], a: old.attributes[name].array, b: g.attributes[name].array.slice() });
+        return ['position', 'normal', 'splat'].map(pair);
+      });
+      return (k) => {
+        for (const { live, a, b } of parts.flat()) {
+          const out = live.array;
+          for (let i = 0; i < out.length; i++) out[i] = k >= 1 ? b[i] : a[i] + (b[i] - a[i]) * k;
+          live.needsUpdate = true;
+        }
+        readHeights();
+        paintDepth();
+        depthTex.needsUpdate = true;
+      };
+    },
+    // Marks the ground the sea takes next (0 or 1 a tile); null for none.
+    setTide(tide) {
+      for (let i = 0; i < w * h; i++) tileData[i * 4 + 3] = tide?.[i] ? 255 : 0;
+      tTiles.needsUpdate = true;
+    },
+    dispose() {
+      for (const t of [tTiles, depthTex, wear.tex]) t.dispose();
+      for (const g of [geo, farGeo]) g.dispose();
+      for (const m of [mat, farMat]) m.dispose();
+    },
     setClaimed(claimed) {
       for (let i = 0; i < w * h; i++) tileData[i * 4] = claimed[i] ? 255 : 0;
       tTiles.needsUpdate = true;

@@ -25,6 +25,7 @@ import { makeHeightField, buildTerrain, WATER_Y, MARGIN } from './terrain.js';
 import { buildScenery, hash, windTime } from './scenery.js';
 import { eraGround } from './ground.js';
 import { buildWater } from './water.js';
+import { makeFlood } from './flood.js';
 import { makePost } from './post.js';
 import { quality } from './quality.js';
 
@@ -361,6 +362,7 @@ export class WorldView {
     this.flagRaise = null;
     if (this.wallRise) this.raiseWalls(null, 1);
     this.setClaimSweep(null);
+    this.endFlood();
     if (this.post) this.post.setFocus(0, 0);
     if (!from.pos) return;
     this.glide = { from: { target: from.target, pos: from.pos }, to, t: 0, secs: RETURN_SECS, fov: from.fov };
@@ -540,11 +542,22 @@ export class WorldView {
 
   // ---- building ----------------------------------------------------------
 
-  setGame(game) {
+  // `before` is the map the sea is about to change, for the film of it (see
+  // flood.js and floodTo).
+  setGame(game, { before = null } = {}) {
     this.game = game;
-    for (const c of [...this.root.children]) this.root.remove(c);
+    this.endFlood();
+    for (const c of [...this.root.children]) {
+      this.root.remove(c);
+      // Scenery and stone are made afresh each time.
+      if (c.isInstancedMesh) {
+        c.geometry.dispose();
+        c.dispose();
+      }
+    }
     // The ground and sea are rebuilt for every stage; free the old ones.
-    for (const m of [this.terrain?.mesh, this.terrain?.farMesh, this.water?.mesh, this.water?.farMesh]) m?.geometry.dispose();
+    this.terrain?.dispose();
+    for (const m of [this.water?.mesh, this.water?.farMesh]) m?.geometry.dispose();
     this.effects.hideAll();
     const { w, h } = game;
     this.w = w;
@@ -573,7 +586,8 @@ export class WorldView {
     this.root.add(this.water.mesh, this.water.farMesh);
     this.effects.setGround((x, z) => Math.max(this.heightAt(x, z), WATER_Y), this.water);
     this.effects.debris.groundAt = this.heightAt;
-    this.farTreeCount = buildScenery({ root: this.root, game, field: this.field, heightAt: this.heightAt, terrain: this.terrain, q: this.q, ...eraGround(game.stage) }).farTreeCount;
+    const scene = { root: this.root, game, field: this.field, heightAt: this.heightAt, terrain: this.terrain, q: this.q, ...eraGround(game.stage) };
+    this.farTreeCount = buildScenery(scene).farTreeCount;
     this.buildScorch(game);
 
     this.walls = makeWallMeshes(w * h);
@@ -608,6 +622,30 @@ export class WorldView {
     this.weather.setGame(game, this.root, this.heightAt);
     this.jets = new Jets(this.root);
     this.strike = null; // the power now falling, to keep its mark up
+    if (before) {
+      this.flood = makeFlood(before, scene);
+      this.root.add(this.flood.group);
+      this.floodTo(0);
+    } else {
+      this.terrain.setTide(game.run?.tide);
+    }
+  }
+
+  // How far the sea has come: k runs from 0, the old coast, to 1, the new one.
+  floodTo(k) {
+    if (!this.flood) return;
+    this.flood.to(k);
+    this.wallVersion = -1; // walls and weapons stand on ground that moves
+    for (const v of this.emplViews.values()) v.group.position.y = this.groundUnder(v.group.position.x, v.group.position.z, 0.9) + 0.02;
+  }
+
+  endFlood() {
+    if (!this.flood) return;
+    this.floodTo(1);
+    this.root.remove(this.flood.group);
+    this.flood.dispose();
+    this.flood = null;
+    this.terrain.setTide(this.game.run?.tide); // the next one, once this is over
   }
 
   // Lowest ground under a square footprint, so models never float.
@@ -896,9 +934,13 @@ export class WorldView {
         this.root.add(v.group);
         this.emplViews.set(e.id, v);
       }
-      if (g.upgrade.taken && v.kit !== g.upgrade.taken) {
-        v.kit = g.upgrade.taken;
-        v.group.add(makeKit(v.kit));
+      // The newest upgrade shows on the weapon.
+      const kit = g.upgrade.owned[g.upgrade.owned.length - 1];
+      if (kit && v.kit !== kit) {
+        if (v.kitModel) v.group.remove(v.kitModel);
+        v.kit = kit;
+        v.kitModel = makeKit(kit);
+        v.group.add(v.kitModel);
       }
       const target = -e.facing;
       let d = target - v.turret.rotation.y;

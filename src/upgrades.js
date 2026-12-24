@@ -17,14 +17,15 @@ export const UPGRADES = {
 // The three cards of a stage come from the map's seed: waiting a round or
 // retrying the stage doesn't deal new ones. Weapons that already reach across
 // the whole map are never offered more range.
-export function makeUpgrade(cfg, seed) {
+// `owned` are those already in hand, which are not dealt again.
+export function makeUpgrade(cfg, seed, owned = []) {
   const u = cfg.upgrades;
-  if (!u?.on) return { cards: [], taken: null };
+  if (!u?.on) return { cards: [], taken: null, owned: [] };
   const rng = makeRng((seed ^ 0x2545f491) >>> 0);
-  const deck = Object.keys(UPGRADES).filter((id) => id !== 'reach' || cfg.weapon.range < u.reach.under);
+  const deck = Object.keys(UPGRADES).filter((id) => !owned.includes(id) && (id !== 'reach' || cfg.weapon.range < u.reach.under));
   const cards = [];
   while (cards.length < u.cards && deck.length) cards.push(...deck.splice(rng.int(0, deck.length - 1), 1));
-  return { cards, taken: null };
+  return { cards, taken: null, owned: [] };
 }
 
 // How long after firing a weapon that takes `secs` is ready again.

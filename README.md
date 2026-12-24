@@ -184,6 +184,26 @@ lasts until the stage ends.
 | Braced mounts | Weapons take 2 more hits |
 | Master masons | 3 more stones every Mend |
 
+## The Last Keep
+
+An endless run on one castle (`src/lastkeep.js`, numbers in `lastKeep` in
+`src/config.js`). It starts from its own panel on the title screen.
+
+- **One castle, six eras.** Each chapter is an era. Your walls, weapons, scorched
+  ground, score and power meter carry over from one chapter to the next.
+- **The sea closes in.** The land shrinks between some chapters: open shore for eras
+  I and II, a peninsula for III and IV, a broad island for V and a narrow one from VI
+  on. Striped ground is what the next tide takes. Weapons lost to the sea are given
+  back to place again.
+- **Three keeps, no retries.** When no keep is enclosed at the end of a Mend, the home
+  keep falls and the crown passes to one of the others. The run ends with the third.
+- **Upgrades last.** You can pick one per chapter, and it stays for the whole run.
+- **Past era VI** the missile era goes on, with more ships that fire faster.
+
+The run is saved in the browser at the start of each chapter, so you can leave and
+continue later. It has its own table of best runs. Add `#keep3` (any
+chapter number) to the URL to start a run there.
+
 ## How a stage plays
 
 1. **Muster.** Click a keep to make it your home keep. A starter wall is raised around it.
@@ -231,6 +251,8 @@ camera sweeps back. Any tap or key skips.
 Bigger moments have their own (`moments.js`): a flight in from the sea when an era
 begins, the walls rising round a new home keep, the first sappers ashore, the
 flagship arriving (and sinking, seen twice), a victory lap, and the fallen keep.
+The Last Keep adds the sea taking the land (`src/render/flood.js`), a new age on
+the same ground, and the crown passing to another keep.
 **Cinematics** on the title and pause
 cards picks Full (5 to 7 s), Short (2 s) or Off; devices set to reduce motion start on
 Off. Medium and High quality add depth of field.
@@ -298,6 +320,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/game.js` | The whole simulation and phase engine, with no rendering |
 | `src/bosses.js`, `src/powers.js` | Rules for the bosses and the special powers |
 | `src/upgrades.js`, `src/upgradepick.js` | Rules for the weapon upgrades, and their cards |
+| `src/lastkeep.js` | The Last Keep: the run, its chapters and coasts, saving and best runs |
 | `src/weather.js` | Rules for storms and night sieges, and which rounds get them |
 | `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
@@ -306,6 +329,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/render/quality.js` | Graphics quality tiers and auto-detection |
 | `src/render/environment.js` | Sky, sun, image-based lighting and per-era light |
 | `src/render/terrain.js` | Height-field terrain, splat shader, claim tint and grid |
+| `src/render/flood.js` | The land sinking between two coasts |
 | `src/render/ground.js` | Worn paths, craters and per-era ground |
 | `src/render/scenery.js` | Woods, rocks, grass, flowers and beach finds |
 | `src/render/water.js` | Sea shader: waves, depth color, foam, wakes, ripples |

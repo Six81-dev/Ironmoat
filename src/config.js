@@ -324,6 +324,20 @@ export const CONFIG = {
     retryScorchRounds: 2,
   },
 
+  // The Last Keep, the endless run (see lastkeep.js). `coasts` is the shape of
+  // the land in each chapter; the last one stays. A keep that takes the crown
+  // gets `crownArm` weapons. `ease` softens every chapter: ships to sink added,
+  // seconds added to Mend, the share of barges, and the time between a ship's
+  // shots (`touchFire` on top of it for fingers). Each chapter past the last
+  // era adds `quota` ships to sink and `ships` to every wave, and takes the
+  // share `shipFire` off that time, down to `fastest`.
+  lastKeep: {
+    coasts: ['shore', 'shore', 'peninsula', 'peninsula', 'broadIsland', 'narrowIsland'],
+    crownArm: 4,
+    ease: { quota: 0, mend: 0, barges: 1, shipFire: 1, touchFire: 1.1 },
+    beyond: { quota: 2, ships: 0.5, shipFire: 0.06, fastest: 0.4 },
+  },
+
   // What the special powers share (see powers.js). The meter is full once
   // ships worth `need` hits are sunk (an era can have its own `need`), and one
   // power does at most `bossShare` of a boss's hits. Each era's own is in

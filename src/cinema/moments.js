@@ -98,6 +98,46 @@ export function wallsFilm({ game, sight, heightAt, take = 0, short = false, wide
   return { kind: 'moment', shots: [{ ...shot, caption: { part: 'walls' } }], walls: { center: [keep.x + 1, keep.y + 1], secs: secs * 0.8 } };
 }
 
+// ---- The Last Keep: between chapters ----------------------------------------
+
+// How far the sea has come at t of its film: still at first, then in.
+export const floodAt = (t) => ease(Math.min(1, Math.max(0, (t - 0.22) / 0.66)));
+
+// High over the front of the coast, swinging from one side to the other, as
+// the sea takes the land. What drowns is shown standing until it goes under.
+export function floodFilm({ game, sight, short = false, wide = 1 }) {
+  const secs = short ? 3 : 8;
+  const cx = game.w / 2;
+  const cz = game.h / 2;
+  const { walls, weapons } = game.run.carry.drowned;
+  const structures = game.structures.slice();
+  for (const i of walls) if (!structures[i]) structures[i] = S.WALL;
+  const lost = weapons.map((e, i) => ({ id: -1 - i, x: e.x, y: e.y, kind: game.era.id, hp: 1, maxHp: 1, ready: true, facing: -Math.PI / 2 }));
+  const before = standIn(game, { structures, emplacements: [...game.emplacements, ...lost], projectiles: [] });
+  const shots = [];
+  for (const lift of [0, 4, 9])
+    shots.push({
+      secs,
+      caption: { part: 'flood' },
+      scene: () => before,
+      at: (t) => {
+        const k = t * 0.5 + ease(t) * 0.5;
+        const a = lerp(-0.62, 0.62, k);
+        const r = lerp(31, 35, k) * (1 + (wide - 1) * 0.6);
+        const pos = [cx + Math.sin(a) * r, 13 + lift + 9 * k, cz + Math.cos(a) * r];
+        return cut(pos, [cx + Math.sin(a) * 2, 0, cz - 2], 48, [cx, 0, cz], 0.05);
+      },
+    });
+  return { kind: 'moment', shots: [roomy(sight, shots)], flood: floodAt };
+}
+
+// Round the home keep as a new age begins, or as the crown comes to it.
+export function ageFilm({ game, sight, heightAt, take = 0, short = false, wide = 1, part = 'age' }) {
+  const keep = game.keeps.find((k) => k.home);
+  const secs = short ? 2 : 4.5;
+  return { kind: 'moment', shots: [{ ...orbitShot({ sight, heightAt, keep, secs, take, wide: wide * 1.35 }), caption: { part } }] };
+}
+
 // ---- during an era -----------------------------------------------------------
 
 // Low on the beach beside the sappers, the walls they have come for behind

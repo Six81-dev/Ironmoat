@@ -2,7 +2,7 @@ import { PHASE } from '../game.js';
 import { makeSight } from './sight.js';
 import { Recorder, standIn } from './recorder.js';
 import { replayFilm } from './replay.js';
-import { arrivalFilm, wallsFilm, withFlagship, fallenFilm } from './moments.js';
+import { arrivalFilm, wallsFilm, floodFilm, ageFilm, withFlagship, fallenFilm } from './moments.js';
 import { fleetFilm, bannersFilm, runLeft } from './shots.js';
 
 // Plays the short films in the gaps between phases. While one runs the game
@@ -116,7 +116,14 @@ export class Cinema {
       if (film?.shots.some((s) => s.caption?.part === 'sappers')) this.sappersSeen = true;
       return film;
     }
-    if (phase === PHASE.ARM && !g.lastMend) return wallsFilm(o);
+    if (phase === PHASE.ARM && !g.lastMend) {
+      const opening = g.run?.opening;
+      if (opening === 'flood') return floodFilm(o);
+      if (opening === 'age') return ageFilm(o);
+      const film = wallsFilm(o);
+      if (opening === 'crown' && film) film.shots[0].caption = { part: 'crown' };
+      return film;
+    }
     if (phase === PHASE.ARM && g.lastMend) {
       const captured = g.heldKeeps().map((k) => k.id).filter((id) => !this.heldKeeps.has(id));
       return bannersFilm({ ...o, captured });
@@ -174,6 +181,7 @@ export class Cinema {
     if (film.kind === 'replay') this.poseReplay(film.replay);
     if (shot.scene) view.showGame(shot.scene(t));
     view.poseFilm(shot.at(t));
+    if (film.flood) view.floodTo(film.flood(this.time / this.secs));
     if (film.walls) view.raiseWalls(film.walls.center, this.time / film.walls.secs);
     if (film.runs) {
       const left = film.run ? runLeft((this.time - film.run.from) / film.run.secs) : runLeft(this.time / this.secs);
