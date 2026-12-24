@@ -12,6 +12,8 @@ import { STAGE_COUNT, eraFor, loadUnlocked, unlockStage } from './eras.js';
 import { newRun, runAt, chapterGame, endChapter, rebuildKeep, keepsLeft, chapterName, coastsOf, coastOf, saveRun, clearRun, loadRun, saveRunScore, loadRunScores } from './lastkeep.js';
 import { coastFor, coastOffers } from './coasts.js';
 import { pickCoast } from './coastpick.js';
+import { pickFamily } from './familypick.js';
+import { isFamily, loadFamily, saveFamily } from './families.js';
 import { EdgeArrows } from './edgearrows.js';
 import { TIERS, quality, qualityId, setQuality } from './render/quality.js';
 import { isTouchDevice } from './touch.js';
@@ -310,11 +312,25 @@ function startStage({ stage, score, retry = false, seed, coast }) {
   ui.tip('muster');
 }
 
-function newCampaign(stage) {
+// Whose arms fly on the keeps. Asked at the start of every campaign and run.
+function setFamily(id) {
+  view.family = id;
+  saveFamily(id);
+}
+
+function chooseFamily(then) {
   if (opening.playing) opening.finish(); // begun while the film was still fading out
+  const pick = (id) => {
+    setFamily(id);
+    then(id);
+  };
+  pickFamily({ last: loadFamily(), onPick: pick, onBack: toTitle });
+}
+
+function newCampaign(stage) {
   campaign.retries = CONFIG.campaign.retries;
   const first = seedParam !== null && stage === 1 ? Number(seedParam) : null;
-  chooseCoast({ stage, score: 0, seed: first, onBack: toTitle });
+  chooseFamily(() => chooseCoast({ stage, score: 0, seed: first, onBack: () => newCampaign(stage) }));
 }
 
 // Lets the player pick the stage's coast, each on a map of its own. Where
@@ -340,6 +356,7 @@ const hashKeep = Number(/^#keep(\d+)$/.exec(location.hash)?.[1]);
 function startRun(r) {
   if (opening.playing) opening.finish(); // begun while the film was still fading out
   run = r;
+  setFamily(run.family);
   // Left with a fallen keep still to rebuild or not: ask again.
   if (run.offer) heldCard(chapterGame(run, { touch }), run.chapter - 1);
   else startChapter();
@@ -436,7 +453,7 @@ function endRun(reached) {
     run,
     reached,
     scores: saveRunScore(run),
-    primary: ['Start a new run', () => startRun(newRun(randomSeed()))],
+    primary: ['Start a new run', () => startRun({ ...newRun(randomSeed()), family: run.family })],
     secondary: ['Main menu', toTitle],
   });
 }
@@ -455,10 +472,12 @@ function showMenu(fade = false) {
   ui.showTitle(loadUnlocked(), newCampaign, {
     saved,
     scores: loadRunScores(),
-    onResume: () => startRun(saved),
+    // Runs saved before there were families are asked for theirs.
+    onResume: () => (isFamily(saved.family) ? startRun(saved) : chooseFamily((family) => startRun({ ...saved, family }))),
     onStart: () => {
       const seed = seedParam !== null ? Number(seedParam) : randomSeed();
-      startRun(hashKeep > 1 ? runAt(Math.min(hashKeep, 30), seed) : newRun(seed));
+      const fresh = hashKeep > 1 ? runAt(Math.min(hashKeep, 30), seed) : newRun(seed);
+      chooseFamily((family) => startRun({ ...fresh, family }));
     },
   });
   sound.title(eraFor(loadUnlocked()).id);
@@ -520,6 +539,7 @@ function stageOver() {
 }
 
 // A quiet map behind the title screen.
+view.family = loadFamily();
 game = new Game({ seed: seedParam !== null ? Number(seedParam) : randomSeed() });
 view.setGame(game);
 input.setGame(game);

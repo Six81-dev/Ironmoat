@@ -511,6 +511,19 @@ body.film .touch-buttons button { pointer-events: none; }
   .coast-card canvas { width: 42%; flex: none; }
 }
 
+/* ---- choosing a family --------------------------------------------------- */
+/* familypick.js sets how many banners go in a row and how wide they are. */
+.family-box { max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 2.4vmin, 20px); }
+.family-box h1 {
+  margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(22px, 5vmin, 40px); letter-spacing: 0.06em; line-height: 1.1; text-align: center;
+  color: var(--gold-hi); text-shadow: 0 2px 4px #000, 0 0 18px rgba(0, 0, 0, 0.9);
+}
+#family-cards { display: grid; justify-content: center; gap: clamp(8px, 2vmin, 24px); }
+#family-cards .family-card { margin: 0; padding: 0; overflow: hidden; background: #e9d9b4; border: 2px solid var(--gold-lo); border-radius: 12px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6); }
+.family-card img { display: block; width: 100%; height: auto; }
+#family-cards .family-card:hover, #family-cards .family-card:focus-visible, #family-cards .family-card.last { border-color: var(--gold-hi); box-shadow: 0 0 0 3px rgba(233, 196, 106, 0.55), 0 14px 36px rgba(0, 0, 0, 0.6); outline: none; }
+#family-back { margin: 0; background: var(--glass-flat); }
+
 /* ---- weapon upgrades ------------------------------------------------------ */
 #upgrade-btn {
   position: fixed; right: calc(14px + var(--safe-r)); bottom: calc(70px + var(--safe-b)); margin: 0; padding: 9px 18px 9px 12px; display: flex; align-items: center; gap: 8px;
@@ -570,4 +583,6 @@ body.film #edge-arrows { display: none; }
   .coast-words { gap: 2px; }
   .coast-words > b { font-size: 15px; }
   #coast-back { margin-top: 8px; padding: 6px 28px; font-size: 14px; }
+  .family-box { gap: 6px; }
+  #family-back { padding: 6px 28px; font-size: 14px; }
 }

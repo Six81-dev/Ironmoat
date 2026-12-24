@@ -184,6 +184,14 @@ lasts until the stage ends.
 | Braced mounts | Weapons take 2 more hits |
 | Master masons | 3 more stones every Mend |
 
+## Families
+
+Every campaign and run starts by choosing a family (`src/families.js`). Its coat of arms
+flies on the keeps you hold, with a gold border on the home keep; keeps you don't hold
+fly plain cloth. The choice changes nothing else. To add a family, add it to
+`FAMILIES` and put its two pictures in `public/art/family/`: `<id>.webp` (the banner on the
+choosing screen, 3:4) and `<id>-arms.webp` (the arms alone on a clear ground).
+
 ## The Last Keep
 
 An endless run on one castle (`src/lastkeep.js`, numbers in `lastKeep` in
