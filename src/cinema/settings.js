@@ -2,6 +2,28 @@
 // the browser; devices set to reduce motion start on Off.
 const KEY = 'ironmoat.cinematics';
 
+// Set before the page reloads itself, so the opening film isn't shown again.
+const RELOAD = 'ironmoat.reload';
+
+export function skipOpeningOnce(store) {
+  try {
+    (store || sessionStorage).setItem(RELOAD, '1');
+  } catch {
+    // the film just plays
+  }
+}
+
+export function openingSkipped(store) {
+  try {
+    store ||= sessionStorage; // can throw where storage is blocked
+    const skip = store.getItem(RELOAD) === '1';
+    store.removeItem(RELOAD);
+    return skip;
+  } catch {
+    return false;
+  }
+}
+
 export const CINE_MODES = { full: 'Full', short: 'Short', off: 'Off' };
 
 function storage() {

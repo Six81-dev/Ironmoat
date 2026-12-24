@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Ironmoat</title>
-    <meta name="claude:search" content="Ironmoat is a 3D castle-defense game played in the browser. You pick a home keep on a coastline, place weapons inside your walls, fire on an enemy fleet, then lay stone pieces to repair breaches and enclose more keeps. A six-stage campaign advances your arsenal from catapults and trebuchets through cannons, mortars and field artillery to guided missiles, while the fleet grows from oared boats to steel warships. An endless mode, The Last Keep, holds one castle as the sea closes in. Stylized 3D models, terrain and water with smoke and fire. A wall-building tower-defense strategy game." />
+    <meta name="claude:search" content="Ironmoat is a 3D castle-defense game played in the browser. You pick a home keep on a coastline, place weapons inside your walls, fire on an enemy fleet, then lay stone pieces to repair breaches and enclose more keeps. An opening film shows every era. A six-stage campaign advances your arsenal from catapults and trebuchets through cannons, mortars and field artillery to guided missiles, while the fleet grows from oared boats to steel warships. An endless mode, The Last Keep, holds one castle as the sea closes in. Stylized 3D models, terrain and water. A wall-building tower-defense game." />
     <link rel="icon" type="image/png" href="/art/icon-48.png" />
     <link rel="apple-touch-icon" href="/art/icon-180.png" />
     <meta name="theme-color" content="#0c0f14" />
@@ -26,7 +26,7 @@
         <source media="(orientation: portrait)" srcset="/art/bg/loading-t.webp" />
         <img src="/art/bg/loading-w.webp" alt="" />
       </picture>
-      <div class="loading-text"><h1>Ironmoat</h1><div class="loading-bar"><div></div></div></div>
+      <div class="loading-text"><h1>Ironmoat</h1><div class="loading-bar"><div></div></div><div class="loading-tap"><span class="mouse-only">Click or press any key to begin</span><span class="touch-only">Tap to begin</span></div></div>
     </div>
     <div id="art-flash" class="hidden" aria-hidden="true"></div>
 
@@ -112,9 +112,10 @@
       </div>
       <div id="cine-tally"></div>
       <div class="cine-fade"></div>
+      <div id="cine-name" aria-hidden="true">Ironmoat</div>
     </div>
 
-    <div id="title-screen" class="overlay">
+    <div id="title-screen" class="overlay hidden">
       <div class="card">
         <h1>Ironmoat</h1>
         <div class="rule" aria-hidden="true"></div>
@@ -140,6 +141,7 @@
           </div>
           <p id="keep-best" class="small"></p>
         </div>
+        <button id="opening-btn" class="secondary">Watch opening</button>
         <h3>High scores</h3>
         <ol id="title-scores" class="scores"></ol>
         <div class="quality-row small">Graphics <span id="quality-select"></span></div>
@@ -149,6 +151,8 @@
         <div id="sound-title" class="sound-panel small"></div>
       </div>
     </div>
+
+    <div id="opening-cover" aria-hidden="true"></div>
 
     <div id="over-screen" class="overlay hidden">
       <div class="card">

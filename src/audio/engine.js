@@ -262,8 +262,9 @@ export class AudioEngine {
 
   // Films between phases: the music sits back and the wind and waves come
   // forward.
-  setFilm(on) {
-    this.musicRest = on ? 0.45 : 1;
+  // `rest` is how far back: 1 leaves the music as it is.
+  setFilm(on, rest = 0.45) {
+    this.musicRest = on ? rest : 1;
     this.ambLift = on ? 1.8 : 1;
     if (!this.ctx) return;
     glide(this.duck.gain, this.musicRest, this.now, 0.25);

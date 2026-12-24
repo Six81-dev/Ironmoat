@@ -345,6 +345,11 @@ body.touch #title-screen:not(.hidden) ~ .sound-btn, body.touch #over-screen:not(
 .loading-bar { width: min(260px, 60vw); height: 3px; margin: 0 auto; border-radius: 2px; background: rgba(241, 234, 217, 0.18); overflow: hidden; }
 .loading-bar div { width: 40%; height: 100%; background: linear-gradient(90deg, transparent, var(--gold), transparent); animation: loadsweep 1.3s ease-in-out infinite; }
 @keyframes loadsweep { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+#loading .loading-tap { display: none; font-size: clamp(14px, 2.6vmin, 20px); letter-spacing: 0.08em; color: var(--ink); text-shadow: 0 1px 8px #000; }
+#loading.ready { cursor: pointer; }
+#loading.ready .loading-bar { display: none; }
+#loading.ready .loading-tap { display: block; animation: tapglow 2.2s ease-in-out infinite; }
+@keyframes tapglow { 50% { opacity: 0.45; } }
 #loading.done { opacity: 0; pointer-events: none; }
 
 /* Era intro: the era's painting fills the screen for a moment at stage start. */
@@ -420,6 +425,7 @@ body.boss-up #banner-art.cutout { max-height: 21vh; }
 #cine.on .cine-bar { transform: none; }
 #cine-title { font-family: var(--display); font-weight: 700; font-size: clamp(16px, 3.2vmin, 28px); letter-spacing: 0.06em; color: var(--gold-hi); }
 #cine-sub { font-size: clamp(10px, 1.6vmin, 13px); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
+.cine-caption { white-space: nowrap; }
 .cine-skip { font-size: 12px; color: var(--ink-dim); text-align: right; flex: none; }
 #cine-tally {
   position: absolute; right: calc(20px + var(--safe-r)); bottom: calc(13vh + var(--safe-b)); min-width: min(250px, 60vw);
@@ -433,6 +439,21 @@ body.boss-up #banner-art.cutout { max-height: 21vh; }
 #cine.out #cine-tally { opacity: 0; }
 .cine-fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
 #cine.on .cine-fade { animation: cinefade 0.5s ease-out; }
+/* The opening film: the game's name over the last scene, then the menu. */
+#cine-name {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none;
+  font-family: var(--display); font-weight: 700; font-size: min(13.5vw, 24vh); letter-spacing: 0.1em; text-indent: 0.1em; text-transform: uppercase;
+  color: var(--gold-hi); text-shadow: 0 0 40px rgba(255, 176, 64, 0.55), 0 4px 10px rgba(0, 0, 0, 0.8);
+  background: radial-gradient(ellipse at center, rgba(4, 8, 18, 0.4), transparent 75%);
+}
+#cine.titled #cine-name { opacity: 1; animation: nameup 3.4s cubic-bezier(0.1, 0.8, 0.2, 1); }
+#cine.titled.out #cine-name { opacity: 0; transition: opacity 0.9s; }
+#cine.titled .cine-skip { opacity: 0; }
+@keyframes nameup { from { opacity: 0; transform: scale(1.35); filter: blur(6px); } 14% { opacity: 1; filter: none; } to { transform: none; } }
+#title-screen.rising { animation: menurise 1s ease-out both; }
+@keyframes menurise { from { opacity: 0; } to { opacity: 1; } }
+#opening-cover { position: fixed; inset: 0; z-index: 40; background: #05070b; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+#opening-cover.on { opacity: 1; pointer-events: auto; }
 @keyframes cinefade { from { opacity: 1; } to { opacity: 0; } }
 #hud, #toasts, .sound-btn { transition: opacity 0.3s; }
 body.film #hud, body.film #banner, body.film #toasts, body.film #tip, body.film .sound-btn { opacity: 0; pointer-events: none; }

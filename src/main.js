@@ -19,7 +19,8 @@ import { Vector3 } from 'three';
 import { AudioEngine } from './audio/engine.js';
 import { SoundDirector } from './audio/director.js';
 import { Cinema } from './cinema/cinema.js';
-import { CINE_MODES, loadCineMode, saveCineMode } from './cinema/settings.js';
+import { Opening } from './opening/opening.js';
+import { CINE_MODES, loadCineMode, openingSkipped, saveCineMode, skipOpeningOnce } from './cinema/settings.js';
 import { loadFlashes, saveFlashes } from './flashes.js';
 import { showUpgrades, hideUpgrades } from './upgradepick.js';
 import { mountSoundControls } from './audio/controls.js';
@@ -44,6 +45,7 @@ for (const [id, tier] of Object.entries(TIERS)) {
   b.addEventListener('click', () => {
     if (id === qualityId()) return;
     setQuality(id);
+    skipOpeningOnce();
     location.reload();
   });
   qualityBox.appendChild(b);
@@ -217,6 +219,7 @@ mountChoice('.flash-select', { on: 'On', off: 'Off' }, () => (view.weather.flash
 // from play (firing, the last weapon placed), so they don't count.
 const SKIP_AFTER = 0.6;
 const skipFilm = () => {
+  if (opening.playing) opening.skip();
   if (cinema.time >= SKIP_AFTER) cinema.skip();
 };
 document.getElementById('cine').addEventListener('pointerdown', (e) => {
@@ -227,13 +230,34 @@ document.getElementById('cine').addEventListener('pointerdown', (e) => {
 window.addEventListener(
   'keydown',
   (e) => {
-    if (!cinema.playing || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() === 'm') return;
+    if (!(cinema.playing || opening.playing) || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() === 'm') return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (!e.repeat) skipFilm();
   },
   true,
 );
+
+// The opening film: once each time the game is opened, and again from the menu.
+const opening = new Opening({
+  view,
+  ui,
+  sound,
+  onMenu: () => showMenu(true),
+  onEnd: () => (last = performance.now()),
+});
+document.getElementById('opening-btn').addEventListener('click', () => {
+  if (opening.playing || document.getElementById('opening-cover').classList.contains('on')) return;
+  // The menu goes dark first, since building the ages takes a moment.
+  const cover = document.getElementById('opening-cover');
+  cover.classList.add('on');
+  sound.awaitOpening();
+  setTimeout(() => {
+    opening.start();
+    document.getElementById('title-screen').classList.add('hidden');
+    cover.classList.remove('on');
+  }, 350);
+});
 
 let game;
 let overShown = false;
@@ -265,7 +289,7 @@ function enter(next, before = null) {
   input.setGame(game);
   ui.setStage(game);
   sound.setGame(game);
-  if (params.has('debug')) window.ironmoat = { game, view, campaign, run, input, audio, sound, cinema };
+  if (params.has('debug')) window.ironmoat = { game, view, campaign, run, input, audio, sound, cinema, opening };
   input.enabled = true;
 }
 
@@ -286,6 +310,7 @@ function startStage({ stage, score, retry = false, seed, coast }) {
 }
 
 function newCampaign(stage) {
+  if (opening.playing) opening.finish(); // begun while the film was still fading out
   campaign.retries = CONFIG.campaign.retries;
   const first = seedParam !== null && stage === 1 ? Number(seedParam) : null;
   chooseCoast({ stage, score: 0, seed: first, onBack: toTitle });
@@ -308,7 +333,11 @@ function chooseCoast({ stage, score, seed = null, onBack = null }) {
 
 // ---- The Last Keep ---------------------------------------------------------
 
+// #keepN, like #eraN, tries out a later chapter.
+const hashKeep = Number(/^#keep(\d+)$/.exec(location.hash)?.[1]);
+
 function startRun(r) {
+  if (opening.playing) opening.finish(); // begun while the film was still fading out
   run = r;
   startChapter();
 }
@@ -389,16 +418,20 @@ function toTitle() {
   run = null;
   input.enabled = false;
   hideLoading();
+  showMenu();
+}
+
+// `fade`: it comes up over the end of the opening film.
+function showMenu(fade = false) {
+  document.getElementById('title-screen').classList.toggle('rising', fade);
   const saved = loadRun();
   ui.showTitle(loadUnlocked(), newCampaign, {
     saved,
     scores: loadRunScores(),
     onResume: () => startRun(saved),
-    // #keepN, like #eraN, tries out a later chapter.
     onStart: () => {
-      const at = Number(/^#keep(\d+)$/.exec(location.hash)?.[1]);
       const seed = seedParam !== null ? Number(seedParam) : randomSeed();
-      startRun(at > 1 ? runAt(Math.min(at, 30), seed) : newRun(seed));
+      startRun(hashKeep > 1 ? runAt(Math.min(hashKeep, 30), seed) : newRun(seed));
     },
   });
   sound.title(eraFor(loadUnlocked()).id);
@@ -463,9 +496,40 @@ function stageOver() {
 game = new Game({ seed: seedParam !== null ? Number(seedParam) : randomSeed() });
 view.setGame(game);
 input.setGame(game);
-toTitle();
 
 let last = performance.now();
+
+// The loading picture asks for a tap, which is also what lets the browser make
+// a sound, and the ages of the film are built behind it.
+function awaitOpening() {
+  const el = document.getElementById('loading');
+  el.classList.add('ready');
+  sound.awaitOpening();
+  const build = () => {
+    if (!opening.playing && opening.prepare()) setTimeout(build, 30);
+  };
+  setTimeout(build, 60);
+  const begin = (e) => {
+    if (e.type === 'keydown' && (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Shift')) return;
+    window.removeEventListener('keydown', begin, true);
+    el.removeEventListener('click', begin);
+    if (e.type === 'keydown') e.stopImmediatePropagation();
+    el.classList.remove('ready'); // the bar runs while the rest is built
+    setTimeout(() => {
+      opening.start({ short: cinema.mode === 'short' });
+      last = performance.now();
+      hideLoading();
+    }, 40);
+  };
+  el.addEventListener('click', begin);
+  window.addEventListener('keydown', begin, true);
+}
+// Links that open a set map or era, and test runs, go straight to the menu.
+const direct = !params.has('opening') && (params.has('debug') || params.has('seed') || eraParam >= 1 || hashKeep >= 1);
+if (params.has('debug')) window.ironmoat = { game, view, campaign, run, input, audio, sound, cinema, opening };
+if (openingSkipped() || direct || cinema.mode === 'off') toTitle();
+else awaitOpening();
+
 // The simulation steps at most STEP seconds at a time, and a slow frame runs
 // several steps, so timers keep real time down to 1 / MAX_FRAME fps. Longer
 // gaps (a background tab) are dropped rather than played out at once.
@@ -478,6 +542,11 @@ function frame(now) {
   view.adaptResolution((now - last) / 1000);
   const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
   last = now;
+  if (opening.playing) {
+    opening.frame(Math.min(dt, 0.1), input.state);
+    requestAnimationFrame(frame);
+    return;
+  }
   // The game holds still while a film plays.
   if (input.enabled && !paused && !cinema.playing) {
     let left = dt;

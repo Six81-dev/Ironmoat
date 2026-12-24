@@ -385,6 +385,42 @@ export class UI {
     this.filmProgress(0);
   }
 
+  // ---- the opening film (src/opening) ----
+
+  beginOpening() {
+    const { cine, cineTally } = this.el;
+    this.film = null;
+    cineTally.classList.add('hidden');
+    this.openingCaption(null);
+    clearTimeout(this.cineHide);
+    cine.classList.remove('hidden', 'out', 'titled');
+    void cine.offsetWidth;
+    cine.classList.add('on');
+    document.body.classList.add('film');
+  }
+
+  openingCaption(era) {
+    this.el.cineTitle.textContent = era ? era.plural : '';
+    this.el.cineSub.textContent = era ? `Era ${era.numeral} · ${era.age}` : '';
+  }
+
+  // The game's name, over the last scene.
+  openingTitle() {
+    this.el.cine.classList.add('titled');
+  }
+
+  // The menu is coming up behind.
+  openingOut() {
+    this.el.cine.classList.add('out');
+    this.el.cine.classList.remove('on');
+    document.body.classList.remove('film');
+  }
+
+  endOpening() {
+    this.el.cine.classList.add('hidden');
+    this.el.cine.classList.remove('titled');
+  }
+
   // The words under a replay (see cinema/replay.js).
   filmCaption(c, game) {
     const round = `Round ${game.round}`;
