@@ -363,6 +363,20 @@ body.touch #title-screen:not(.hidden) ~ .sound-btn, body.touch #over-screen:not(
 #loading.ready .loading-bar { display: none; }
 #loading.ready .loading-tap { display: block; animation: tapglow 2.2s ease-in-out infinite; }
 @keyframes tapglow { 50% { opacity: 0.45; } }
+/* The studio logo, cold iron with an ember rim, over the painting. Its box is
+   the one the intro's camera starts from (frontDistance in intro.js). */
+#studio { position: absolute; inset: 0; z-index: 1; background: radial-gradient(ellipse 70% 45% at center, #1a1310, #07080b 75%); }
+#studio svg { position: absolute; inset: 0; width: 92%; height: 60%; margin: auto; fill: url(#studio-iron); stroke: #a8480f; stroke-width: 2.5; stroke-linejoin: round; }
+#studio .studio-ember { fill: none; stroke: #ff9a3c; stroke-width: 4; filter: drop-shadow(0 0 7px #ff6a14); animation: emberglow 2.6s ease-in-out infinite; }
+@keyframes emberglow { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.9; } }
+#loading:not(.painted) picture, #loading:not(.painted) h1 { display: none; }
+#loading.painted #studio { display: none; }
+/* The intro plays on the game's own canvas underneath; this still takes the taps. */
+#loading.intro { background: none; cursor: pointer; }
+#loading.intro::after, #loading.intro .loading-text { display: none; }
+#loading.intro #studio { opacity: 0; transition: opacity 0.25s; }
+#loading.intro .studio-ember { animation: none; }
+body:has(#loading.intro) .sound-btn { opacity: 0; pointer-events: none; }
 #loading.done { opacity: 0; pointer-events: none; }
 
 /* Era intro: the era's painting fills the screen for a moment at stage start. */

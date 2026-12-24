@@ -2,6 +2,7 @@ import { Sfx } from './sfx.js';
 import { Ambience } from './ambience.js';
 import { Music } from './music.js';
 import { OpeningTrack } from './openingtrack.js';
+import { IntroSound } from './introsound.js';
 
 // Turns what the game reports (its event queue and its state each frame)
 // into sound. `panAt(x, y)` maps a map position to stereo pan, -1..1, and a
@@ -17,6 +18,7 @@ export class SoundDirector {
     this.amb = new Ambience(engine);
     this.music = new Music(engine, musicOpts);
     this.opening = new OpeningTrack(engine, this.music.rec);
+    this.intro = new IntroSound(engine);
     this.panAt = panAt;
     this.game = null;
     this.launched = new Set();
