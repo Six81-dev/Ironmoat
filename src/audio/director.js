@@ -1,6 +1,7 @@
 import { Sfx } from './sfx.js';
 import { Ambience } from './ambience.js';
 import { Music } from './music.js';
+import { OpeningTrack } from './openingtrack.js';
 
 // Turns what the game reports (its event queue and its state each frame)
 // into sound. `panAt(x, y)` maps a map position to stereo pan, -1..1, and a
@@ -15,6 +16,7 @@ export class SoundDirector {
     this.sfx = new Sfx(engine);
     this.amb = new Ambience(engine);
     this.music = new Music(engine, musicOpts);
+    this.opening = new OpeningTrack(engine, this.music.rec);
     this.panAt = panAt;
     this.game = null;
     this.launched = new Set();
@@ -48,6 +50,48 @@ export class SoundDirector {
   endFilm() {
     this.e.setFilm(false);
     if (this.e.running) this.sfx.filmClose();
+  }
+
+  // ---- the opening film (src/opening) ---------------------------------------
+
+  // Before the film: nothing plays, and its music loads.
+  awaitOpening() {
+    this.music.setMood('off');
+    this.opening.load();
+  }
+
+  // `from` is where in the film it starts.
+  beginOpening(from) {
+    this.music.setMood('off');
+    this.launched.clear();
+    this.whistled.clear();
+    this.e.setFilm(true, 1);
+    this.opening.begin(from);
+  }
+
+  // The film's time `dt` after `time`, kept in step with its music.
+  openingTime(time, dt) {
+    return this.opening.follow(time + dt, dt);
+  }
+
+  // The name comes up: one deep hit, and the title track.
+  openingTitle() {
+    this.music.setMood('title');
+    if (this.e.running) this.sfx.titleHit();
+  }
+
+  endOpening() {
+    this.opening.stop();
+    this.e.setFilm(false);
+    this.music.setMood('title');
+  }
+
+  horn() {
+    if (this.e.running) this.sfx.wave('catapult');
+  }
+
+  jets() {
+    if (this.e.running) this.sfx.power('airstrike', 0, { arrive: 0.15, shots: 7, gap: 0.09 });
   }
 
   // A replay: the shot being shown and what it did, without the rest of the

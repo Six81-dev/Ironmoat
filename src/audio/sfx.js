@@ -586,6 +586,18 @@ export class Sfx {
     noise(this.e, v, t + 0.2, { buf: 'pink', type: 'bandpass', f0: 260, f1: 700, q: 0.8, a: 1.2, dur: 1.3, peak: 0.22 });
   }
 
+  // The game's name comes up at the end of the opening: one hit, felt more than
+  // heard, that hangs in the air.
+  titleHit() {
+    const v = this.out({ gain: 1, verb: 0.9, life: 5 });
+    if (!v) return;
+    const t = this.e.now + 0.01;
+    tone(this.e, v, t, { f0: 82, f1: 27, a: 0.006, dur: 3.2, peak: 1.1 });
+    noise(this.e, v, t, { buf: 'brown', type: 'lowpass', f0: 900, f1: 60, a: 0.006, dur: 2.6, peak: 0.9 });
+    noise(this.e, v, t, { type: 'highpass', f0: 3800, a: 0.004, dur: 0.9, peak: 0.12 });
+    for (const m of [38, 45, 50]) brass(this.e, v, t, { f: midiHz(m), dur: 2.2, peak: 0.16, bright: 1100, a: 0.03 });
+  }
+
   // Slow motion: a rush of air falling in pitch until the blow lands after
   // `secs`, then a boom under it with a long tail.
   slowMotion(secs = 0.9) {

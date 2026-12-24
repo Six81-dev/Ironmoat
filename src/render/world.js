@@ -89,6 +89,15 @@ function makeWallMeshes(tiles) {
   return { core: make(coreGeometry(), tiles), side: make(sideGeometry(), tiles * 4), post: make(postGeometry(), tiles * 4), turret: make(turretGeometry(), tiles) };
 }
 
+// What setGame builds and update keeps in step for one stage. The opening film
+// swaps between several, built beforehand (see buildWorld).
+const WORLD = [
+  'root', 'game', 'w', 'h', 'field', 'terrain', 'heightAt', 'water', 'farTreeCount',
+  'scorchMesh', 'scorchTiles', 'scorchVersion', 'walls', 'wallVersion', 'wallRise', 'builtVersion', 'claimVersion',
+  'keepViews', 'bonusViews', 'emplViews', 'shipViews', 'sapperViews', 'projViews',
+  'pieceGhost', 'previewTint', 'emplGhost', 'reticle', 'reticleMat', 'lockRing', 'bossMarks', 'powerMark', 'driftMark', 'jets', 'strike',
+];
+
 export class WorldView {
   constructor(container) {
     this.container = container;
@@ -540,6 +549,53 @@ export class WorldView {
 
   // ---- building ----------------------------------------------------------
 
+  // ---- several worlds at once, for the opening film ------------------------
+
+  world() {
+    return { fields: Object.fromEntries(WORLD.map((k) => [k, this[k]])), weather: this.weather.world() };
+  }
+
+  // Builds `game`'s world to show later. The one on show is put back.
+  buildWorld(game) {
+    const now = this.world();
+    this.scene.remove(this.root);
+    this.root = new THREE.Group();
+    this.scene.add(this.root);
+    this.terrain = this.water = null; // or setGame would free the ones on show
+    this.setGame(game);
+    const made = this.world();
+    if (now.fields.game) this.showWorld(now);
+    return made;
+  }
+
+  // Swaps in a world from buildWorld or world(), with its own light and sky.
+  showWorld(world) {
+    this.scene.remove(this.root);
+    Object.assign(this, world.fields);
+    this.scene.add(this.root);
+    this.weather.showWorld(world.weather);
+    this.env.apply(this.game.stage, this.w / 2, this.h / 2);
+    if (this.post) this.post.setEra(this.env.current);
+    this.setGround();
+    this.shipShift.clear();
+    this.cutPending = true;
+  }
+
+  // Frees what buildWorld made. It must not be on show.
+  freeWorld(world) {
+    const f = world.fields;
+    for (const m of [f.terrain.mesh, f.terrain.farMesh, f.water.mesh, f.water.farMesh]) m?.geometry.dispose();
+    f.root.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
+    });
+  }
+
+  // Tells the effects what they land on.
+  setGround() {
+    this.effects.setGround((x, z) => Math.max(this.heightAt(x, z), WATER_Y), this.water);
+    this.effects.debris.groundAt = this.heightAt;
+  }
+
   setGame(game) {
     this.game = game;
     for (const c of [...this.root.children]) this.root.remove(c);
@@ -571,8 +627,7 @@ export class WorldView {
     this.water = buildWater(this.terrain.bounds, this.terrain.depthTex, this.q.waterSegs);
     this.water.setEra(game.stage);
     this.root.add(this.water.mesh, this.water.farMesh);
-    this.effects.setGround((x, z) => Math.max(this.heightAt(x, z), WATER_Y), this.water);
-    this.effects.debris.groundAt = this.heightAt;
+    this.setGround();
     this.farTreeCount = buildScenery({ root: this.root, game, field: this.field, heightAt: this.heightAt, terrain: this.terrain, q: this.q, ...eraGround(game.stage) }).farTreeCount;
     this.buildScorch(game);
 

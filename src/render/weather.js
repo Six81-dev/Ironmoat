@@ -121,6 +121,9 @@ export class WeatherView {
     this.flash = 0; // the glow of lightning, 0..1
     this.flashes = true; // the player's setting
     this.wind = [0, 0];
+    this.lit = 1; // 0..1, how many of the torches burn
+    this.turning = null; // { storm, night } set by a film, whatever the game's weather
+    this.lamps = 1; // the size of ships' lanterns; a close camera wants them small
     this.time = 0;
     this.rain = makeRain(q.rain);
     scene.add(this.rain);
@@ -159,6 +162,17 @@ export class WeatherView {
     this.torches = [];
   }
 
+  // This stage's torches, to swap back in later (see WorldView.showWorld).
+  world() {
+    const { heightAt, version, keepsHeld, flames, pools, torches, max } = this;
+    return { heightAt, version, keepsHeld, flames, pools, torches, max };
+  }
+
+  showWorld(world) {
+    Object.assign(this, world);
+    this.boltAge = 9;
+  }
+
   // What the weather should be showing for the game as it stands: 0..1 each.
   // A replay shows the Siege, so it has the Siege's weather.
   wanted(game) {
@@ -181,6 +195,7 @@ export class WeatherView {
     const want = this.wanted(game);
     const step = jump ? 1 : dt / TURN_SECS;
     for (const k of ['storm', 'night']) this[k] += Math.max(-step, Math.min(step, want[k] - this[k]));
+    if (this.turning) Object.assign(this, this.turning);
     const wind = game.sky.wind;
     if (wind) this.wind = [wind.x, wind.y];
 
@@ -248,9 +263,10 @@ export class WeatherView {
     const at = new THREE.Vector3();
     const size = new THREE.Vector3();
     this.torches.forEach(([x, y, z], i) => {
-      const f = 0.62 + Math.sin(this.time * 7 + i * 2.4) * 0.05 + Math.sin(this.time * 11.3 + i) * 0.04;
+      const f = (0.62 * (0.4 + 0.6 * this.lamps)) + Math.sin(this.time * 7 + i * 2.4) * 0.05 + Math.sin(this.time * 11.3 + i) * 0.04;
       this.flames.setMatrixAt(i, m.compose(at.set(x, y, z), camera.quaternion, size.set(f, f * 1.35, f)));
     });
+    this.flames.count = this.pools.count = Math.round(this.torches.length * this.lit);
     this.flames.instanceMatrix.needsUpdate = true;
     this.flames.material.color.setHex(0xffa040).multiplyScalar(this.night * 1.6);
     this.pools.material.color.setHex(0x9a6428).multiplyScalar(this.night * 0.55);
@@ -268,7 +284,6 @@ export class WeatherView {
     if (!v.lantern) {
       v.lantern = new THREE.Sprite(this.lampMat);
       v.lantern.position.set(s.boss ? -1.3 : -0.55, s.boss ? 1.1 : 0.62, 0);
-      v.lantern.scale.setScalar(s.boss ? 1.5 : 0.75);
       v.seaLight = new THREE.Mesh(this.poolGeo, this.lampSeaMat);
       v.seaLight.position.set(0, 0.06, 0);
       v.seaLight.scale.setScalar(s.boss ? 7 : 2.8);
@@ -276,6 +291,7 @@ export class WeatherView {
       v.group.add(v.lantern, v.seaLight);
     }
     v.lantern.visible = v.seaLight.visible = s.sinking < 0.5;
+    v.lantern.scale.setScalar((s.boss ? 1.5 : 0.75) * this.lamps);
     this.lampMat.opacity = dark;
     this.lampSeaMat.opacity = dark;
     if (s.boss) return; // lit from bow to stern

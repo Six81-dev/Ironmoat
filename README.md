@@ -220,6 +220,23 @@ can wreck a keep they reach. Shoot them, or wall them in.
 
 High scores are kept in the browser's local storage.
 
+## The opening film
+
+Opening the game asks for a tap and then plays a 44 second film
+(`src/opening/`): one keep on one coast through all six eras, each cut to the
+next carried by a shot in the air, ending on the title over the menu. A tap or
+key skips it, and "Watch opening" on the title screen plays it again.
+
+- `scenes.js` is the script: ships, shots and cameras, timed in beats of
+  `public/music/opening.mp3` (cut from the eras' Siege loops, 2.1817 s a bar).
+- `stage.js` holds one era: a real `Game` whose ships and shots follow the
+  script and not the rules.
+- `opening.js` builds the six worlds beforehand and swaps them on the cuts.
+
+It follows the **Cinematics** setting: Short plays the last 13 seconds, Off
+goes to the menu. So do links with `?debug`, `?seed` or `?era`; add `?opening`
+to see it anyway.
+
 ## Films between phases
 
 Short films play in the gaps between phases (`src/cinema/`): the fleet sails in
@@ -299,6 +316,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/bosses.js`, `src/powers.js` | Rules for the bosses and the special powers |
 | `src/upgrades.js`, `src/upgradepick.js` | Rules for the weapon upgrades, and their cards |
 | `src/weather.js` | Rules for storms and night sieges, and which rounds get them |
+| `src/opening/` | The opening film: its script, stages and playback |
 | `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
 | `src/render/texgen.js` | Procedural PBR texture painting (no DOM, testable) |
