@@ -5,6 +5,8 @@
 export const FAMILIES = {
   macfeeley: { name: 'MacFeeley', motto: 'Virtute et valore', trim: '#1f6b3a' },
   smallwood: { name: 'Smallwood', motto: 'Pro aris et focis', trim: '#b3201f' },
+  dextraze: { name: 'Dextraze', motto: 'Dextra et virtute', trim: '#1f5aa8' },
+  costigan: { name: 'Costigan', motto: 'Virtus sola nobilitat', trim: '#1b3766' },
 };
 
 export const isFamily = (id) => Object.hasOwn(FAMILIES, id ?? '');

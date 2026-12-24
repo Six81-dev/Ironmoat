@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PHASE_ART, TOAST_ICONS, TIPS } from '../src/art.js';
 import { flagStretch } from '../src/render/keep.js';
+import { fitBanners } from '../src/familypick.js';
 import { CONFIG } from '../src/config.js';
 import { FAMILIES, armsArt, bannerArt, loadFamily, saveFamily } from '../src/families.js';
 
@@ -62,5 +63,20 @@ describe('flags', () => {
   it('keep their shape on screen from the play cameras, and stay put overhead', () => {
     for (const pitch of [0, 0.4, 0.92, 1.12]) expect(flagStretch(pitch) * Math.cos(pitch)).toBeCloseTo(1);
     expect(flagStretch(Math.PI / 2)).toBe(1);
+  });
+});
+
+describe('the family banners', () => {
+  it('fit the screen, and scroll only when there are too many', () => {
+    for (const n of [2, 4, 9]) {
+      for (const [w, h] of [[1256, 590], [388, 640], [756, 260]]) {
+        const { cols, width } = fitBanners(n, w, h, 10);
+        expect(cols * width + (cols - 1) * 10).toBeLessThanOrEqual(w);
+        const rows = Math.ceil(n / cols);
+        if (n < 9) expect((rows * width) / 0.75 + (rows - 1) * 10).toBeLessThanOrEqual(h);
+      }
+    }
+    expect(fitBanners(4, 388, 640, 10).cols).toBe(2);
+    expect(fitBanners(4, 1256, 590, 10).cols).toBe(4);
   });
 });
