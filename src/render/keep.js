@@ -12,12 +12,18 @@ const T_TOP = 1.42;
 const DONJON = 0.86;
 const D_TOP = 2.3;
 
-const POLE = 1.45; // the donjon's flagpole
+export const KEEP = { towerTop: T_TOP, donjonTop: D_TOP, towerAt: T_AT };
 
-export const KEEP = { towerTop: T_TOP, donjonTop: D_TOP, towerAt: T_AT, poleTop: D_TOP + POLE + 0.05 };
+// The flag on the donjon, its pole, and the height of its middle up the pole.
+export const FLAG = { w: 1.08, h: 0.9, pole: 1.5, y: 1.0 };
 
-// The flag on the donjon, and the height of its middle when flying.
-export const FLAG = { w: 1.08, h: 0.9, y: KEEP.poleTop - 0.5 };
+// How much taller to draw a flag seen from `pitch` radians above, so that it
+// keeps its shape on screen: from the play camera it would look squashed to
+// half its height. Seen from nearly overhead (touch Mend) it is left alone.
+export function flagStretch(pitch) {
+  const k = Math.min(1, Math.max(0, (1.4 - pitch) / 0.2));
+  return 1 + (1 / Math.cos(Math.min(Math.max(pitch, 0), 1.15)) - 1) * k;
+}
 
 let shared = null;
 
@@ -107,8 +113,8 @@ function build() {
   const bars = [...grille];
   for (const x of [-0.11, -0.055, 0, 0.055, 0.11]) bars.push(new THREE.BoxGeometry(0.016, Math.abs(x) > 0.1 ? 0.42 : 0.5, 0.016).translate(x, 0.28, 0.9));
   for (const y of [0.14, 0.25, 0.36]) bars.push(new THREE.BoxGeometry(0.3, 0.016, 0.016).translate(0, y, 0.905));
-  // Flagpoles.
-  const poles = [new THREE.CylinderGeometry(0.018, 0.026, POLE, 6).translate(0, D_TOP + POLE / 2 + 0.05, 0)];
+  // The towers' flagpoles. The donjon's stands apart (models.js).
+  const poles = [];
   for (const z of [-T_AT, T_AT]) for (const x of [-T_AT, T_AT]) poles.push(new THREE.CylinderGeometry(0.012, 0.016, 0.62, 5).translate(x, T_TOP + 0.38, z));
 
   // Cloth in the holder's color: pennants on the towers, long banners beside

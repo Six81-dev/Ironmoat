@@ -29,7 +29,7 @@ import { makeFlood } from './flood.js';
 import { makePost } from './post.js';
 import { quality } from './quality.js';
 
-import { FLAG } from './keep.js';
+import { FLAG, KEEP, flagStretch } from './keep.js';
 import { familyFlag } from './familyflag.js';
 import { coreGeometry, sideGeometry, postGeometry, turretGeometry, wallParts } from './walls.js';
 import { flightPoint } from './flight.js';
@@ -976,6 +976,10 @@ export class WorldView {
       waveFlag(v.flag, this.time, i);
       const up = this.flagRaise && this.flagRaise.id === k.id ? this.flagRaise.k : 1;
       v.flag.position.y = FLAG.y - (1 - up) * 0.62;
+      const from = this.tmpV.copy(this.camera.position).sub(v.group.position);
+      const tall = flagStretch(Math.atan2(from.y - KEEP.donjonTop, Math.hypot(from.x, from.z)));
+      v.mast.scale.y = tall;
+      v.ball.position.y = KEEP.donjonTop + FLAG.pole * tall;
       if (k.ruined) {
         v.roofs.forEach((r) => (r.visible = false));
         v.flag.visible = false;

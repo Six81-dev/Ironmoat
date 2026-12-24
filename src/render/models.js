@@ -143,13 +143,19 @@ export function makeKeep() {
   g.add(part(geo.poles, MATS.woodDark));
   const cloth = part(geo.cloth, roofMat);
   g.add(cloth);
-  g.add(part(new THREE.SphereGeometry(0.045, 10, 8), MATS.gold, 0, KEEP.poleTop + 0.02, 0));
+  // The flag and its pole stretch together (flagStretch), with the ball on top.
+  const mast = new THREE.Group();
+  mast.position.y = KEEP.donjonTop;
+  mast.add(part(new THREE.CylinderGeometry(0.018, 0.026, FLAG.pole, 6), MATS.woodDark, 0, FLAG.pole / 2, 0));
+  g.add(mast);
+  const ball = part(new THREE.SphereGeometry(0.045, 10, 8), MATS.gold, 0, KEEP.donjonTop + FLAG.pole, 0);
+  g.add(ball);
   const flagGeo = new THREE.PlaneGeometry(FLAG.w, FLAG.h, 12, 4);
   flagGeo.translate(FLAG.w / 2, 0, 0);
   const flag = part(flagGeo, flagMat, 0.02, FLAG.y, 0);
   flag.userData.base = Float32Array.from(flagGeo.attributes.position.array);
-  g.add(flag);
-  return { group: g, roofs: [cloth, windows], roofMat, flag, flagMat, bodyMat };
+  mast.add(flag);
+  return { group: g, roofs: [cloth, windows], roofMat, mast, ball, flag, flagMat, bodyMat };
 }
 
 // Ripples a flag or banner mesh made by makeKeep (or any PlaneGeometry whose

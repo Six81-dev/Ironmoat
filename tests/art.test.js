@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PHASE_ART, TOAST_ICONS, TIPS } from '../src/art.js';
+import { flagStretch } from '../src/render/keep.js';
 import { CONFIG } from '../src/config.js';
 import { FAMILIES, armsArt, bannerArt, loadFamily, saveFamily } from '../src/families.js';
 
@@ -54,5 +55,12 @@ describe('the chosen family', () => {
     expect(loadFamily(store)).toBe('smallwood');
     kept.set([...kept.keys()][0], 'toString');
     expect(loadFamily(store)).toBe(null);
+  });
+});
+
+describe('flags', () => {
+  it('keep their shape on screen from the play cameras, and stay put overhead', () => {
+    for (const pitch of [0, 0.4, 0.92, 1.12]) expect(flagStretch(pitch) * Math.cos(pitch)).toBeCloseTo(1);
+    expect(flagStretch(Math.PI / 2)).toBe(1);
   });
 });
