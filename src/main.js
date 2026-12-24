@@ -13,13 +13,14 @@ import { newRun, runAt, chapterGame, endChapter, rebuildKeep, keepsLeft, chapter
 import { coastFor, coastOffers } from './coasts.js';
 import { pickCoast } from './coastpick.js';
 import { EdgeArrows } from './edgearrows.js';
-import { TIERS, qualityId, setQuality } from './render/quality.js';
+import { TIERS, quality, qualityId, setQuality } from './render/quality.js';
 import { isTouchDevice } from './touch.js';
 import { Vector3 } from 'three';
 import { AudioEngine } from './audio/engine.js';
 import { SoundDirector } from './audio/director.js';
 import { Cinema } from './cinema/cinema.js';
 import { Opening } from './opening/opening.js';
+import { StudioIntro } from './intro/intro.js';
 import { CINE_MODES, loadCineMode, openingSkipped, saveCineMode, skipOpeningOnce } from './cinema/settings.js';
 import { loadFlashes, saveFlashes } from './flashes.js';
 import { showUpgrades, hideUpgrades } from './upgradepick.js';
@@ -525,27 +526,62 @@ input.setGame(game);
 
 let last = performance.now();
 
-// The loading picture asks for a tap, which is also what lets the browser make
-// a sound, and the ages of the film are built behind it.
+// The studio's logo asks for a tap, which is also what lets the browser make a
+// sound, and the ages of the film are built behind it. The tap plays the
+// studio intro, and the film follows.
+let intro = null;
 function awaitOpening() {
   const el = document.getElementById('loading');
-  el.classList.add('ready');
   sound.awaitOpening();
-  const build = () => {
-    if (!opening.playing && opening.prepare()) setTimeout(build, 30);
+  const film = () => {
+    opening.start({ short: cinema.mode === 'short' });
+    last = performance.now();
   };
-  setTimeout(build, 60);
+  intro = new StudioIntro({
+    renderer: view.renderer,
+    paths: [...document.querySelectorAll('#studio-letters path')].map((p) => p.getAttribute('d')),
+    q: quality(),
+    sound: sound.intro,
+    flashes: view.weather.flashes,
+    onEnd: () => {
+      intro = null;
+      window.removeEventListener('keydown', begin, true);
+      el.removeEventListener('click', begin);
+      if (built) {
+        film();
+        el.remove();
+        return;
+      }
+      // Tapped before the ages were built: the painting stands in for the rest.
+      el.classList.remove('intro', 'ready');
+      el.classList.add('painted');
+      setTimeout(() => {
+        film();
+        hideLoading();
+      }, 60);
+    },
+  });
+  intro.warm();
+  el.classList.add('ready');
+  let built = false;
+  let timer = 0;
+  const build = () => {
+    if (opening.prepare()) timer = setTimeout(build, 30);
+    else built = true;
+  };
+  timer = setTimeout(build, 60);
   const begin = (e) => {
     if (e.type === 'keydown' && (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.key === 'Shift')) return;
-    window.removeEventListener('keydown', begin, true);
-    el.removeEventListener('click', begin);
+    if (intro.playing && e.key?.toLowerCase() === 'm') return; // mutes
     if (e.type === 'keydown') e.stopImmediatePropagation();
-    el.classList.remove('ready'); // the bar runs while the rest is built
-    setTimeout(() => {
-      opening.start({ short: cinema.mode === 'short' });
-      last = performance.now();
-      hideLoading();
-    }, 40);
+    if (intro.playing) {
+      intro.skip();
+      return;
+    }
+    clearTimeout(timer); // building would hold up the picture
+    el.classList.add('intro');
+    intro.start();
+    last = performance.now();
   };
   el.addEventListener('click', begin);
   window.addEventListener('keydown', begin, true);
@@ -555,6 +591,7 @@ const direct = !params.has('opening') && (params.has('debug') || params.has('see
 if (params.has('debug')) window.ironmoat = { game, view, campaign, run, input, audio, sound, cinema, opening };
 if (openingSkipped() || direct || cinema.mode === 'off') toTitle();
 else awaitOpening();
+if (params.has('debug')) window.ironmoat.intro = intro;
 
 // The simulation steps at most STEP seconds at a time, and a slow frame runs
 // several steps, so timers keep real time down to 1 / MAX_FRAME fps. Longer
@@ -568,6 +605,11 @@ function frame(now) {
   view.adaptResolution((now - last) / 1000);
   const dt = Math.min(MAX_FRAME, Math.max(0, (now - last) / 1000));
   last = now;
+  if (intro?.playing) {
+    intro.frame(dt);
+    requestAnimationFrame(frame);
+    return;
+  }
   if (opening.playing) {
     opening.frame(Math.min(dt, 0.1), input.state);
     requestAnimationFrame(frame);
