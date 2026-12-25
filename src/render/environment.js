@@ -152,6 +152,7 @@ export class Environment {
 
   apply(stage, cx, cz) {
     const L = eraLight(stage);
+    this.stage = stage;
     this.current = L;
     const phi = THREE.MathUtils.degToRad(90 - L.elev);
     const theta = THREE.MathUtils.degToRad(L.azim);
@@ -187,6 +188,16 @@ export class Environment {
     this.weatherKey = '0 0 0';
     this.broken = null;
     this.sky.material.uniforms.rift.value = 0;
+  }
+
+  // The baked skies live only in graphics memory. When the browser has dropped
+  // that and given it back, they have to be baked again.
+  restore() {
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.bakes?.clear();
+    this.envRT = this.pmrem.fromScene(this.envScene, 0.02);
+    this.bakes?.set(this.stage, this.envRT);
+    this.scene.environment = this.envRT.texture;
   }
 
   // Splits the sky between two eras, for as long as this stage lasts.

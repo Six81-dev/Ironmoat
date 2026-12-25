@@ -915,7 +915,8 @@ function hullNumber(ctx, text) {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 64;
-  const x = c.getContext('2d');
+  // Kept in ordinary memory, so it outlives a loss of the graphics memory.
+  const x = c.getContext('2d', { willReadFrequently: true });
   if (!x) return;
   x.fillStyle = '#f2f2ee';
   x.font = 'bold 54px Inter, Arial, sans-serif';
