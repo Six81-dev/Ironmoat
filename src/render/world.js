@@ -134,6 +134,8 @@ export class WorldView {
 
     this.env = new Environment(r, this.scene, q.shadows, q.softShadows);
     this.sun = this.env.sun;
+    // After three.js has put its own state back (it listened first).
+    r.domElement.addEventListener('webglcontextrestored', () => this.env.restore());
     this.post = makePost(r, this.scene, this.camera, q);
 
     this.root = new THREE.Group();
