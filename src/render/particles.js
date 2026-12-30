@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { makeFbm } from './texgen.js';
+import { canLoad, loadTexture } from './surfaces.js';
 import { WATER_Y } from './terrain.js';
 
-// Billboard particles from a procedurally painted atlas, in two pools: one
+// Billboard particles from an atlas (an image, painted in code until it loads;
+// both have the same layout), in two pools: one
 // alpha-blended (smoke, dust, spray) and one additive (fire, sparks, glows).
 // Frames: 0 smoke puff, 1 flame, 2 glow, 3 ring (drawn flat on the ground).
 
@@ -138,7 +140,7 @@ class Pool {
       vertexShader: VERT,
       defines: { SEA: WATER_Y.toFixed(3) },
       fragmentShader: FRAG,
-      uniforms: { atlas: { value: atlas }, additive: { value: additive ? 1 : 0 } },
+      uniforms: { atlas, additive: { value: additive ? 1 : 0 } },
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.CustomBlending : THREE.NormalBlending,
@@ -229,10 +231,12 @@ const tmpC2 = new THREE.Color();
 // Spawns a particle. Options (all optional):
 //  frame, color, color2, shift (how fast color moves to color2), alpha,
 //  size, grow (end size), life, vel [x,y,z], spread (random velocity),
-//  gravity (negative rises), drag, spin, flat, collide, intensity.
+//  gravity (negative rises), drag, spin, lean (stay upright, give or take this
+//  angle), flat, collide, intensity.
 export class Particles {
   constructor(scene, capacity) {
-    const atlas = paintAtlas(64);
+    const atlas = { value: paintAtlas(64) };
+    if (canLoad()) loadTexture('particles.webp').then((t) => { atlas.value = t; }, () => {});
     this.alpha = new Pool(scene, atlas, Math.round(capacity * 0.6), false);
     this.add = new Pool(scene, atlas, Math.round(capacity * 0.4), true);
     this.groundAt = () => -10;
@@ -261,7 +265,7 @@ export class Particles {
       life,
       size0: (o.size ?? 0.5) * (0.75 + Math.random() * 0.5),
       size1: (o.grow ?? o.size ?? 0.5) * (0.75 + Math.random() * 0.5),
-      rot: Math.random() * Math.PI * 2,
+      rot: o.lean ? (Math.random() - 0.5) * 2 * o.lean : Math.random() * Math.PI * 2,
       spin: (o.spin ?? 0.6) * (Math.random() - 0.5) * 2,
       frame: o.frame ?? FRAME.SMOKE,
       flat: !!o.flat,

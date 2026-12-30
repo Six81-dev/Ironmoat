@@ -34,6 +34,7 @@ import { familyFlag } from './familyflag.js';
 import { coreGeometry, sideGeometry, postGeometry, turretGeometry, wallParts } from './walls.js';
 import { flightPoint } from './flight.js';
 import { ResolutionGovernor } from './resolution.js';
+import { canLoad, loadTexture } from './surfaces.js';
 
 const NO_SHIFT = [0, 0];
 const SHIP_LEN = { skiff: 1.65, barge: 1.85, galley: 2.1, flagship: 5 };
@@ -149,7 +150,13 @@ export class WorldView {
     this.tmpV = new THREE.Vector3();
     this.shake = 0;
     this.time = 0;
-    this.scorchTex = scorchTexture();
+    this.scorchTex = { value: scorchTexture() };
+    if (canLoad()) {
+      loadTexture('scorch-mark.webp', { srgb: true }).then((t) => {
+        this.scorchTex.value = t;
+        if (this.scorchMesh) this.scorchMesh.material.map = t;
+      }, () => {});
+    }
     this.heightAt = () => 0;
 
     this.fitAspect = 0;
@@ -720,11 +727,11 @@ export class WorldView {
   }
 
   buildScorch(game) {
-    const geo = new THREE.PlaneGeometry(1.3, 1.3);
+    const geo = new THREE.PlaneGeometry(1.6, 1.6);
     geo.rotateX(-Math.PI / 2);
     const mesh = new THREE.InstancedMesh(
       geo,
-      new THREE.MeshStandardMaterial({ map: this.scorchTex, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
+      new THREE.MeshStandardMaterial({ map: this.scorchTex.value, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }),
       game.w * game.h,
     );
     mesh.receiveShadow = true;

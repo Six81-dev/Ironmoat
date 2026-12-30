@@ -171,22 +171,30 @@ function stoneBlocks(seed) {
 }
 
 function roughStone(seed) {
-  // Natural rock: layered fbm with cracks from cellular edges.
+  // Natural rock: layered fbm with a few wandering cracks. The cracks follow
+  // cellular edges, bent by noise and broken off, so they never close into
+  // cells that would read as paving.
   const n = makeFbm(seed, 4, 6);
-  const cells = makeCells(seed + 9, 6);
+  const cells = makeCells(seed + 9, 4);
+  const bend = makeFbm(seed + 13, 4, 4);
+  const fine = makeFbm(seed + 17, 24, 3);
   const a = hex(0x9a958c);
   const b = hex(0x6c675f);
   const moss = hex(0x5f6b3a);
   return (u, v, px) => {
     const h = n(u, v);
-    const c = cells(u, v);
-    const crack = smooth(0.0, 0.06, c.f2 - c.f1);
-    const t = clamp01(h * 1.3 - 0.15 + (c.id - 0.5) * 0.2);
+    const f = fine(u, v);
+    const bx = bend(u, v) - 0.5;
+    const by = bend(u + 0.5, v + 0.25) - 0.5;
+    const c = cells(u + bx * 0.35, v + by * 0.35);
+    const open = smooth(0.5, 0.66, bend(u + 0.25, v + 0.6));
+    const crack = 1 - (1 - smooth(0.0, 0.05, c.f2 - c.f1)) * open;
+    const t = clamp01(h * 1.6 - 0.3 + (f - 0.5) * 0.5);
     const m = smooth(0.55, 0.75, n(u + 0.21, v + 0.7)) * 0.5;
     px[0] = mix(mix(b[0], a[0], t), moss[0], m) * (0.6 + crack * 0.4);
     px[1] = mix(mix(b[1], a[1], t), moss[1], m) * (0.6 + crack * 0.4);
     px[2] = mix(mix(b[2], a[2], t), moss[2], m) * (0.6 + crack * 0.4);
-    px[3] = h * 0.7 + crack * 0.3;
+    px[3] = h * 0.75 + crack * 0.2 + f * 0.12;
     px[4] = 0.88 - h * 0.12;
     px[5] = 0.55 + crack * 0.45;
   };

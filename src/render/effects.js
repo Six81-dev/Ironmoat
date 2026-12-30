@@ -21,7 +21,7 @@ class Debris {
     rockGeo.computeVertexNormals();
     const plankGeo = new THREE.BoxGeometry(1, 0.25, 0.32);
     this.kinds = {
-      stone: this.makeMesh(scene, rockGeo, pbr(0xffffff, { surface: 'stone', scale: 2 }), shadows),
+      stone: this.makeMesh(scene, rockGeo, pbr(0xffffff, { surface: 'cut', roughness: 0.95 }), shadows),
       rock: this.makeMesh(scene, rockGeo, pbr(0xffffff, { surface: 'rock', scale: 2 }), shadows),
       wood: this.makeMesh(scene, plankGeo, pbr(0xffffff, { surface: 'wood', scale: 2 }), shadows),
       metal: this.makeMesh(scene, plankGeo, pbr(0x6a6a6e, { surface: 'metal', metalness: 0.8, roughness: 0.5 }), shadows),
@@ -215,7 +215,7 @@ export class Effects {
 
   fire(x, y, z, { size = 0.3, life = 0.6, count = 1, rise = 1.1, spread = 0.15, intensity = 3, jitter = 0.15 } = {}) {
     for (let i = 0; i < count; i++) {
-      this.p.spawn(x, y, z, { frame: FRAME.FLAME, size, grow: size * 0.3, life, color: 0xffd27a, color2: 0xff4a10, shift: 1.6, intensity, vel: [0, rise, 0], spread, gravity: -0.6, drag: 2, jitter, spin: 1.5 });
+      this.p.spawn(x, y, z, { frame: FRAME.FLAME, size, grow: size * 0.3, life, color: 0xffd27a, color2: 0xff4a10, shift: 1.6, intensity, vel: [0, rise, 0], spread, gravity: -0.6, drag: 2, jitter, spin: 0.5, lean: 0.45 });
     }
   }
 

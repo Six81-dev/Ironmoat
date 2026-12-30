@@ -2,7 +2,7 @@ import { makePowerShot } from './powers.js';
 import * as THREE from 'three';
 import { MATS, part, boxPart, mat, keepApart, mergeByMaterial } from './models.js';
 import { BlockBuilder } from './blocks.js';
-import { TIMBER, METAL, beam, strut, plate, strap, turned, rod, coil, wheel, keg, shotPile, rivets, blockGeometry, fine } from './parts.js';
+import { TIMBER, METAL, beam, strut, plate, strap, turned, rod, coil, wheel, keg, shotPile, rivets, blockGeometry, boulder, fine } from './parts.js';
 import { firstOf } from '../upgrades.js';
 
 // Emplacement models, one per era. Each is a 2x2 footprint centred on the
@@ -20,7 +20,7 @@ const W = {
   ironCast: mat(0x5a5651, { surface: 'metal', metalness: 0.6, roughness: 0.62 }),
   track: mat(0x46423c, { surface: 'metal', metalness: 0.5, roughness: 0.8 }),
   black: mat(0x35332f, { surface: 'metal', metalness: 0.5, roughness: 0.55 }),
-  sandbag: mat(0xc9b68e, { surface: 'cloth', scale: 3 }),
+  sandbag: mat(0xc9b68e, { surface: 'sacking', scale: 2 }),
   warhead: mat(0xe6e3d8, { surface: 'paint', roughness: 0.6 }),
   stripe: mat(0xc23a2c, { surface: 'paint' }),
   lamp: mat(0x58ff7a, { emissive: 0x2aff60, emissiveIntensity: 2.5 }),
@@ -96,17 +96,6 @@ function jolt(node, amount) {
     },
   };
 }
-
-const boulder = (r) => {
-  const geo = new THREE.IcosahedronGeometry(r, 1);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const k = 0.92 + 0.12 * Math.sin(p.getX(i) * 31 / r + p.getY(i) * 17 / r + p.getZ(i) * 23 / r);
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
-  }
-  geo.computeVertexNormals();
-  return geo;
-};
 
 // ---- I: catapult ---------------------------------------------------------
 
@@ -584,6 +573,8 @@ export function makeWeapon(kind) {
 // ---- upgrades -------------------------------------------------------------
 
 // What a stage's upgrade adds to each weapon, on the landward side.
+const CUT = mat(0xd9ceb8, { surface: 'cut' });
+
 const KITS = {
   // Loads laid out ready.
   crews(g) {
@@ -626,7 +617,7 @@ const KITS = {
   // Cut stone, stacked for the wall.
   masons(g) {
     const block = blockGeometry(0.3, 0.17, 0.2);
-    for (const [x, y, z] of [[0.78, 0, 0.84], [0.45, 0, 0.84], [0.78, 0, 0.6], [0.62, 0.17, 0.8], [0.78, 0.34, 0.8]]) g.add(part(block, MATS.stone, x, TOP + y, z));
+    for (const [x, y, z] of [[0.78, 0, 0.84], [0.45, 0, 0.84], [0.78, 0, 0.6], [0.62, 0.17, 0.8], [0.78, 0.34, 0.8]]) g.add(part(block, CUT, x, TOP + y, z));
   },
 };
 
@@ -671,7 +662,7 @@ export function makeProjectile(kind, owner) {
   }
   switch (kind) {
     case 'trebuchet':
-      return part(new THREE.DodecahedronGeometry(0.26), MATS.stoneDark);
+      return part(boulder(0.26), MATS.ammo);
     case 'cannon':
       return part(new THREE.SphereGeometry(0.12, 10, 8), MATS.iron);
     case 'mortar':
@@ -699,6 +690,6 @@ export function makeProjectile(kind, owner) {
       return g;
     }
     default:
-      return part(new THREE.DodecahedronGeometry(0.17), MATS.ammo);
+      return part(boulder(0.17), MATS.ammo);
   }
 }

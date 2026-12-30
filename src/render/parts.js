@@ -9,9 +9,9 @@ import { qualityId } from './quality.js';
 // Builders add to a group and return the mesh.
 
 export const TIMBER = {
-  oak: uvPbr(0x9a6c42, 'timber'),
-  dark: uvPbr(0x6b4629, 'timber'),
-  pale: uvPbr(0xb98a58, 'timber'),
+  oak: uvPbr(0x9a6c42, 'timber', { image: 'timber-beam' }),
+  dark: uvPbr(0x6b4629, 'timber', { image: 'timber-beam' }),
+  pale: uvPbr(0xb98a58, 'timber', { image: 'timber-beam' }),
 };
 
 export const METAL = {
@@ -84,6 +84,19 @@ export function plate(g, points, depth, x, y, z, material = TIMBER.oak, bevel = 
   g.add(m);
   return m;
 }
+
+// A lumpy natural stone of radius r. Pair it with a rock material: the `stone`
+// surface is coursed masonry and shows brick joints on a boulder.
+export const boulder = (r, detail = 1) => {
+  const geo = new THREE.IcosahedronGeometry(r, detail);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const k = 0.92 + 0.12 * Math.sin(p.getX(i) * 31 / r + p.getY(i) * 17 / r + p.getZ(i) * 23 / r);
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+};
 
 // A plain chamfered block of iron (or anything), centred.
 export function strap(g, w, h, d, x, y, z, material = METAL.iron) {

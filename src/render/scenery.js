@@ -306,7 +306,7 @@ function put(m, x, y, z, { turn = 0, tilt = 0, roll = 0, sx = 1, sy = sx, sz = s
   m.count++;
 }
 
-const foliage = (hex, roughness = 0.85) => swaying(mat(hex, { surface: 'leaves', roughness, vertexColors: true, side: THREE.DoubleSide }), 0.018);
+const foliage = (hex, surface, roughness = 0.85) => swaying(mat(hex, { surface, roughness, vertexColors: true, side: THREE.DoubleSide }), 0.018);
 
 function treeColor(r, r2, dull) {
   return color.setHSL(0.25 + (r2 - 0.5) * 0.09, (0.42 + r * 0.2) * (1 - dull * 0.45), 0.6 + r2 * 0.22);
@@ -411,9 +411,9 @@ function buildTrees({ root, game, field, heightAt, terrain, q, dull }) {
   const pines = lite ? [pineGeometry(1, 4, 7)] : [pineGeometry(1, 6, 9), pineGeometry(2, 5, 8, 1.15)];
   const balls = (b) => (lite ? b.slice(0, 5) : b);
   const leafy = [crownGeometry(balls(CROWNS.oak), 1), crownGeometry(balls(CROWNS.elm), 2)];
-  const pineMat = foliage(0x4f7f45);
-  const leafMat = foliage(0x7fa544);
-  const trunkMat = mat(0x8f7f6a, { surface: 'wood', scale: 3 });
+  const pineMat = foliage(0x4f7f45, 'pine');
+  const leafMat = foliage(0x7fa544, 'leaves');
+  const trunkMat = mat(0xd8c8b4, { surface: 'bark' });
   const trunks = instanced(root, trunkGeometry(), trunkMat, near.length, { cast: true });
   const crowns = [...pines.map((g) => instanced(root, g, pineMat, near.length, { cast: true })), ...leafy.map((g) => instanced(root, g, leafMat, near.length, { cast: true }))];
   for (const [x, z, r, r2] of near) {
@@ -527,7 +527,7 @@ function buildBeach({ root, game, heightAt }) {
     if (hash(i * 83) < 0.12) wood.push([x, y, z, hash(i * 89)]);
     else if (hash(i * 97) < 0.4) shells.push([x, y, z, hash(i * 101)]);
   }
-  const woodMesh = instanced(root, driftwoodGeometry(), mat(0xc4b49c, { surface: 'wood', scale: 3 }), wood.length, { cast: true });
+  const woodMesh = instanced(root, driftwoodGeometry(), mat(0xc4b49c, { surface: 'wood' }), wood.length, { cast: true });
   for (const [x, y, z, r] of wood) put(woodMesh, x, y, z, { turn: r * 6.28, sx: 0.8 + r * 0.5 });
   const shellMesh = instanced(root, shellGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, side: THREE.DoubleSide }), shells.length);
   for (const [x, y, z, r] of shells) put(shellMesh, x, y, z, { turn: r * 40, sx: 0.9 + r * 0.6 }, color.setHSL(0.07, 0.35, 0.78 + r * 0.14));

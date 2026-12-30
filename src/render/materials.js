@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { packTextureSet } from './texgen.js';
 import { quality } from './quality.js';
+import { canLoad, loadSurface } from './surfaces.js';
 
 // PBR materials for Ironmoat. Every surface samples a procedurally painted
 // texture set (albedo, normal, occlusion/roughness) by triplanar projection in
@@ -8,7 +9,8 @@ import { quality } from './quality.js';
 // with no UV work, and the texture moves with the model.
 
 const texCache = new Map();
-const triUniforms = new WeakMap();
+const triUniforms = new WeakMap(); // material -> its triplanar set and scales
+const uvSets = new WeakMap(); // material -> the set its own UVs sample
 
 function dataTex(bytes, size, srgb) {
   const t = new THREE.DataTexture(bytes, size, size, THREE.RGBAFormat);
@@ -22,19 +24,42 @@ function dataTex(bytes, size, srgb) {
   return t;
 }
 
-// Returns { map, normalMap, ormMap } for a painter kind, generated once.
-export function textureSet(kind, seed = 1) {
-  const key = kind + ':' + seed;
-  if (!texCache.has(key)) {
-    const size = quality().texSize;
-    const s = packTextureSet(kind, size, seed);
-    texCache.set(key, {
-      map: dataTex(s.albedo, size, true),
-      normalMap: dataTex(s.normal, size, false),
-      ormMap: dataTex(s.orm, size, false),
-    });
+const STAND_IN = 64; // size painted while a surface's image loads
+
+function painted(kind, size, seed) {
+  const s = packTextureSet(kind, size, seed);
+  return { map: dataTex(s.albedo, size, true), normalMap: dataTex(s.normal, size, false), ormMap: dataTex(s.orm, size, false) };
+}
+
+// The textures of a surface, made once: { map, normalMap, ormMap }, each held
+// as a shader uniform ({ value }) that every material using it shares. With an
+// `image` (surfaces.js), a small painted stand-in shows until it has loaded,
+// and if it can't be loaded the full painted version stays.
+export function textureSet(kind, seed = 1, image = null) {
+  const key = `${kind}:${seed}:${image}`;
+  if (texCache.has(key)) return texCache.get(key);
+  const size = quality().texSize;
+  const loads = image && canLoad();
+  const first = painted(kind, loads ? STAND_IN : size, seed);
+  const set = { map: { value: first.map }, normalMap: { value: first.normalMap }, ormMap: { value: first.ormMap }, waiting: loads ? [] : null };
+  texCache.set(key, set);
+  if (loads) {
+    loadSurface(image)
+      .catch((e) => {
+        console.warn(`Texture ${image} did not load`, e);
+        return painted(kind, size, seed);
+      })
+      .then((next) => {
+        for (const k of ['map', 'normalMap', 'ormMap']) {
+          const old = set[k].value;
+          set[k].value = next[k];
+          old.dispose();
+        }
+        for (const use of set.waiting) use();
+        set.waiting = null;
+      });
   }
-  return texCache.get(key);
+  return set;
 }
 
 // ---- triplanar shader patch -------------------------------------------------
@@ -110,13 +135,13 @@ const TRI_NORMAL = /* glsl */ `
 export function applyTriplanar(material, set, { scale = 1, normalScale = 1, albedoMix = 1 } = {}) {
   const u = {
     triScale: { value: scale },
-    triAlbedo: { value: set.map },
-    triNormal: { value: set.normalMap },
-    triOrm: { value: set.ormMap },
+    triAlbedo: set.map,
+    triNormal: set.normalMap,
+    triOrm: set.ormMap,
     triNormalScale: { value: normalScale },
     triAlbedoMix: { value: albedoMix },
   };
-  triUniforms.set(material, u);
+  triUniforms.set(material, { set, u });
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
     shader.vertexShader = shader.vertexShader
@@ -139,17 +164,25 @@ export function applyTriplanar(material, set, { scale = 1, normalScale = 1, albe
 // ---- material library ------------------------------------------------------
 
 // Surface kinds and their default texture scale (repeats per world unit).
+// `kind` is the painter in texgen.js, `image` the file in public/textures.
 const SURFACES = {
-  stone: { kind: 'stoneBlocks', scale: 0.75, normalScale: 0.45 },
-  rock: { kind: 'roughStone', scale: 0.6, normalScale: 1.2 },
-  wood: { kind: 'woodPlanks', scale: 1.4, normalScale: 0.9 },
-  metal: { kind: 'metal', scale: 1.5, normalScale: 0.6 },
-  paint: { kind: 'paint', scale: 0.8, normalScale: 0.5 },
-  cloth: { kind: 'cloth', scale: 1.5, normalScale: 0.6 },
-  shingle: { kind: 'shingles', scale: 2.2, normalScale: 1.2 },
-  leaves: { kind: 'leaves', scale: 1.5, normalScale: 0.9 },
+  stone: { kind: 'stoneBlocks', image: 'castle-wall-stone', scale: 0.75, normalScale: 0.6 },
+  cut: { kind: 'plain', image: 'cut-stone', scale: 1.4, normalScale: 0.9 },
+  rock: { kind: 'roughStone', image: 'boulder-rock', scale: 0.6, normalScale: 1.2 },
+  wood: { kind: 'woodPlanks', image: 'ship-hull-planks', scale: 1.4, normalScale: 0.9 },
+  deck: { kind: 'woodPlanks', image: 'ship-deck-planks', scale: 1.4, normalScale: 0.8 },
+  bark: { kind: 'woodPlanks', image: 'tree-bark', scale: 1.5, normalScale: 1 },
+  metal: { kind: 'metal', image: 'cast-metal', scale: 1.5, normalScale: 0.6 },
+  paint: { kind: 'paint', image: 'painted-steel', scale: 0.8, normalScale: 0.7 },
+  plates: { kind: 'plain', image: 'ship-steel-plates', scale: 1.5, normalScale: 0.9 },
+  cloth: { kind: 'cloth', image: 'sailcloth', scale: 1.5, normalScale: 0.6 },
+  sacking: { kind: 'cloth', image: 'burlap', scale: 1.5, normalScale: 0.8 },
+  leather: { kind: 'plain', image: 'leather', scale: 1.5, normalScale: 0.8 },
+  leaves: { kind: 'leaves', image: 'oak-leaves', scale: 1, normalScale: 0.9 },
+  pine: { kind: 'leaves', image: 'pine-needles', scale: 1, normalScale: 0.9 },
   plain: { kind: 'plain', scale: 1, normalScale: 0.5 },
 };
+export const SURFACE_IMAGES = Object.values(SURFACES).map((s) => s.image).filter(Boolean);
 
 // Builds a PBR material. `surface` picks the texture set; any other options
 // pass through to the Three.js material (color, roughness, metalness,
@@ -161,35 +194,38 @@ export function pbr(color, { surface = 'plain', scale, normalScale, ...opts } = 
   const Ctor = physical ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
   const m = new Ctor({ color, roughness: 0.85, metalness: 0, envMapIntensity: 1, ...opts });
   if (quality().textures) {
-    applyTriplanar(m, textureSet(s.kind, 1), { scale: scale ?? s.scale, normalScale: normalScale ?? s.normalScale });
+    applyTriplanar(m, textureSet(s.kind, 1, s.image), { scale: scale ?? s.scale, normalScale: normalScale ?? s.normalScale });
   }
   return m;
 }
 
 // A material that samples a texture set through the model's own UVs, for
 // surfaces with a direction, such as the grain of a beam (parts.js sets it).
-export function uvPbr(color, kind, { normalScale = 0.6, ...opts } = {}) {
+export function uvPbr(color, kind, { normalScale = 0.6, image = null, ...opts } = {}) {
   const m = new THREE.MeshStandardMaterial({ color, roughness: 1, metalness: 0, ...opts });
   if (quality().textures) {
-    const set = textureSet(kind, 1);
-    m.map = set.map;
-    m.normalMap = set.normalMap;
-    m.roughnessMap = set.ormMap;
     m.normalScale.set(normalScale, normalScale);
+    followSet(m, textureSet(kind, 1, image));
   }
   return m;
+}
+
+function followSet(m, set) {
+  uvSets.set(m, set);
+  const use = () => {
+    m.map = set.map.value;
+    m.normalMap = set.normalMap.value;
+    m.roughnessMap = set.ormMap.value;
+  };
+  use();
+  set.waiting?.push(use);
 }
 
 // Clone that keeps the triplanar patch (Material.clone drops onBeforeCompile).
 export function clonePbr(m) {
   const c = m.clone();
-  const u = triUniforms.get(m);
-  if (u) {
-    applyTriplanar(c, { map: u.triAlbedo.value, normalMap: u.triNormal.value, ormMap: u.triOrm.value }, {
-      scale: u.triScale.value,
-      normalScale: u.triNormalScale.value,
-      albedoMix: u.triAlbedoMix.value,
-    });
-  }
+  const tri = triUniforms.get(m);
+  if (tri) applyTriplanar(c, tri.set, { scale: tri.u.triScale.value, normalScale: tri.u.triNormalScale.value, albedoMix: tri.u.triAlbedoMix.value });
+  if (uvSets.has(m)) followSet(c, uvSets.get(m));
   return c;
 }
