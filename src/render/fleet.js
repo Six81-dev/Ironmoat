@@ -63,6 +63,7 @@ function m(color, opts = {}) {
   return cache.get(key);
 }
 const woodM = (color, scale = 3) => m(woodTint(color), { surface: 'wood', scale });
+const deckM = (color) => m(woodTint(color), { surface: 'deck', scale: 1.6 });
 const clothM = (color) => m(color, { surface: 'cloth', scale: 2.5, side: THREE.DoubleSide });
 
 const FIRE = mat(0xff8a2a, { emissive: 0xff6a10, emissiveIntensity: 5 });
@@ -451,9 +452,9 @@ function oarBank(ctx, n, t0, t1, len) {
 function buildHull(ctx) {
   const { g, H, det, st } = ctx;
   const parts = loftHull(H, det);
-  const hullMat = st.steel ? m(st.hull, { surface: 'plain', metalness: 0.15, roughness: 0.55 }) : woodM(st.hull);
+  const hullMat = st.steel ? m(st.hull, { surface: 'plates', metalness: 0.15, roughness: 0.55 }) : woodM(st.hull);
   const bottomMat = st.copper ? m(st.bottom, { surface: 'metal', metalness: 0.8, roughness: 0.45 }) : m(st.bottom, { roughness: 0.8 });
-  const deckMat = st.steel ? ctx.family === 'frigate' ? m(0x5f676d, { surface: 'plain', roughness: 0.8 }) : woodM(0xa88658, 2.4) : woodM(0xb8925f, 2.4);
+  const deckMat = st.steel ? ctx.family === 'frigate' ? m(0x5f676d, { surface: 'paint', roughness: 1 }) : deckM(0xa88658) : deckM(0xb8925f);
   const innerMat = st.steel ? hullMat : woodM(0xa47c50);
   g.add(part(parts.bottom, bottomMat));
   g.add(part(parts.topsides, hullMat));

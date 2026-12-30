@@ -9,9 +9,9 @@ import { qualityId } from './quality.js';
 // Builders add to a group and return the mesh.
 
 export const TIMBER = {
-  oak: uvPbr(0x9a6c42, 'timber'),
-  dark: uvPbr(0x6b4629, 'timber'),
-  pale: uvPbr(0xb98a58, 'timber'),
+  oak: uvPbr(0x9a6c42, 'timber', { image: 'timber-beam' }),
+  dark: uvPbr(0x6b4629, 'timber', { image: 'timber-beam' }),
+  pale: uvPbr(0xb98a58, 'timber', { image: 'timber-beam' }),
 };
 
 export const METAL = {

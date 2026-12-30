@@ -195,7 +195,9 @@ varying vec3 vWorldP;
 uniform sampler2D tGrass;
 uniform sampler2D tSand;
 uniform sampler2D tRock;
+uniform sampler2D tCliff;
 uniform sampler2D tDirt;
+uniform sampler2D tMud;
 uniform sampler2D nGrass;
 uniform sampler2D nSand;
 uniform sampler2D tTiles;
@@ -242,11 +244,14 @@ vec3 cRock = texture2D(tRock, wuv * 0.4).rgb;
 float cliff = 1.0 - smoothstep(0.6, 0.85, rN.y);
 if (cliff > 0.01) {
   vec2 side = rN.x > rN.z ? vWorldP.zy : vWorldP.xy;
-  cRock = mix(cRock, texture2D(tRock, side * vec2(0.22, 0.3)).rgb, cliff);
+  // The ledges melt into plain rock with distance, or they'd shimmer in lines.
+  float far = smoothstep(30.0, 90.0, length(vViewPosition));
+  vec2 cuv = side * vec2(0.22, 0.26);
+  cRock = mix(cRock, mix(texture2D(tCliff, cuv).rgb, texture2D(tCliff, cuv * 0.23, 3.0).rgb, far), cliff);
   strata = sin(vWorldP.y * 2.6 + mB.r * 5.0 + mA.g * 6.0) * 0.5 + 0.5;
   // From far off the layers would run together into stripes.
   float layered = cliff * (1.0 - 0.85 * smoothstep(30.0, 70.0, length(vViewPosition)));
-  cRock *= mix(1.0, mix(0.68, 1.2, smoothstep(0.25, 0.7, strata)), layered);
+  cRock *= mix(1.0, mix(0.84, 1.1, smoothstep(0.25, 0.7, strata)), layered);
 }
 vec3 cDirt = texture2D(tDirt, wuv * 0.35).rgb;
 // Worn paths, trampled ground and craters, painted a little past the board.
@@ -270,8 +275,9 @@ tw.x = gs * creep;
 tw.y = gs * (1.0 - creep);
 tw = max(tw, 0.0);
 tw /= max(1e-3, tw.x + tw.y + tw.z + tw.w);
-cDirt = mix(cDirt, dot(cDirt, vec3(0.3, 0.6, 0.1)) * vec3(1.0, 1.0, 0.92), eraMud.x * 0.8);
-cDirt = mix(cDirt * mix(vec3(1.18, 1.14, 1.05), vec3(0.82, 0.84, 0.82), eraMud.x), cDirt * 0.55, wear.g);
+vec3 cMud = texture2D(tMud, wuv * 0.4).rgb;
+cDirt = mix(cDirt * vec3(1.18, 1.14, 1.05), mix(cMud, vec3(dot(cMud, vec3(0.3, 0.6, 0.1))), 0.55) * 1.8, eraMud.x * 0.8);
+cDirt = mix(cDirt, cMud, wear.g);
 // Thrown-up earth rims each crater.
 cDirt *= 1.0 + 0.45 * smoothstep(0.02, 0.25, wear.g) * (1.0 - smoothstep(0.25, 0.7, wear.g));
 vec3 ground = cGrass * tw.x + cSand * tw.y + cRock * tw.z + cDirt * tw.w;
@@ -405,10 +411,12 @@ export function buildTerrain(game, field, stage = 1) {
   tTiles.magFilter = tTiles.minFilter = THREE.NearestFilter;
   tTiles.needsUpdate = true;
 
-  const grass = textureSet('grass', 1);
-  const sand = textureSet('sand', 1);
-  const rock = textureSet('roughStone', 2);
-  const dirt = textureSet('dirt', 1);
+  const grass = textureSet('grass', 1, 'grass');
+  const sand = textureSet('sand', 1, 'beach-sand');
+  const rock = textureSet('roughStone', 1, 'boulder-rock');
+  const dirt = textureSet('dirt', 1, 'dirt-path');
+  const cliff = textureSet('roughStone', 2, 'cliff-rock');
+  const mudTex = textureSet('dirt', 2, 'churned-mud');
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
   const wear = paintWear(game, stage, game.map.seed ?? 1);
   const { mud, dull } = eraGround(stage);
@@ -417,12 +425,14 @@ export function buildTerrain(game, field, stage = 1) {
     tWear: { value: wear.tex },
     wearPad: { value: WEAR_PAD },
     eraMud: { value: new THREE.Vector2(mud, dull) },
-    tGrass: { value: grass.map },
-    tSand: { value: sand.map },
-    tRock: { value: rock.map },
-    tDirt: { value: dirt.map },
-    nGrass: { value: grass.normalMap },
-    nSand: { value: sand.normalMap },
+    tGrass: grass.map,
+    tSand: sand.map,
+    tRock: rock.map,
+    tCliff: cliff.map,
+    tDirt: dirt.map,
+    tMud: mudTex.map,
+    nGrass: grass.normalMap,
+    nSand: sand.normalMap,
     tTiles: { value: tTiles },
     gridSize: { value: new THREE.Vector2(w, h) },
     claimColor: { value: new THREE.Color(0x3d6fe0) },

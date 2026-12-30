@@ -5,7 +5,7 @@ import { pbr, clonePbr } from './materials.js';
 import { keepGeometry, KEEP, FLAG } from './keep.js';
 
 // Every model in Ironmoat is built here from primitives, with PBR materials
-// painted in code. No model or image files.
+// whose textures are images (surfaces.js) or painted in code. No model files.
 
 export const COLORS = {
   player: 0x2f63d0,
@@ -16,7 +16,8 @@ export const COLORS = {
 };
 
 // mat(color, { surface, ...materialOptions }): a PBR material. Surfaces are
-// stone, rock, wood, metal, paint, cloth, shingle or plain (the default).
+// stone, cut, rock, wood, deck, bark, metal, paint, plates, cloth, sacking,
+// leather, leaves, pine or plain (the default).
 export const mat = (color, opts = {}) => pbr(color, opts);
 
 // Wood albedo is already brown, so tint wood by the ratio of a target color
@@ -35,18 +36,18 @@ export const MATS = {
   // Castle stone, for geometry with shading baked into vertex colors.
   masonry: mat(0xf4ead6, { surface: 'stone', vertexColors: true }),
   // Single cut stones, whose joints are modelled rather than painted.
-  slab: mat(0xbfae8c, { surface: 'plain', scale: 2.2, normalScale: 1, roughness: 0.95, vertexColors: true }),
+  slab: mat(0xbfae8c, { surface: 'cut', normalScale: 1, roughness: 0.95, vertexColors: true }),
   rock: mat(0xffffff, { surface: 'rock', roughness: 0.95 }),
   wood: mat(woodTint(0x7a5636), { surface: 'wood' }),
   woodDark: mat(woodTint(0x553a28), { surface: 'wood' }),
-  rope: mat(0xc9b083, { surface: 'cloth', scale: 4 }),
+  rope: mat(0xc9b083, { surface: 'sacking', scale: 3 }),
   hull: mat(woodTint(0x553520), { surface: 'wood' }),
   hullDark: mat(woodTint(0x3a2414), { surface: 'wood' }),
   sailEnemy: mat(0xb8392e, { surface: 'cloth', side: THREE.DoubleSide, sheen: 0.6, sheenRoughness: 0.8, sheenColor: 0xffffff }),
   iron: mat(0x4a4a50, { surface: 'metal', metalness: 0.85, roughness: 0.5 }),
   skin: mat(0xd9a77c, { roughness: 0.7 }),
   tunic: mat(0xa02a22, { surface: 'cloth', scale: 3 }),
-  leather: mat(0x6a4a2e, { surface: 'plain', roughness: 0.75 }),
+  leather: mat(0x6a4a2e, { surface: 'leather', roughness: 0.8 }),
   gold: mat(0xe8b830, { emissive: 0x7a5200, metalness: 1, roughness: 0.25 }),
   ammo: mat(0xc8c2b8, { surface: 'rock' }),
   enemyAmmo: mat(0x38342f, { surface: 'metal', metalness: 0.6, roughness: 0.6 }),

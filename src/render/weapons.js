@@ -20,7 +20,7 @@ const W = {
   ironCast: mat(0x5a5651, { surface: 'metal', metalness: 0.6, roughness: 0.62 }),
   track: mat(0x46423c, { surface: 'metal', metalness: 0.5, roughness: 0.8 }),
   black: mat(0x35332f, { surface: 'metal', metalness: 0.5, roughness: 0.55 }),
-  sandbag: mat(0xc9b68e, { surface: 'cloth', scale: 3 }),
+  sandbag: mat(0xc9b68e, { surface: 'sacking', scale: 2 }),
   warhead: mat(0xe6e3d8, { surface: 'paint', roughness: 0.6 }),
   stripe: mat(0xc23a2c, { surface: 'paint' }),
   lamp: mat(0x58ff7a, { emissive: 0x2aff60, emissiveIntensity: 2.5 }),
@@ -573,6 +573,8 @@ export function makeWeapon(kind) {
 // ---- upgrades -------------------------------------------------------------
 
 // What a stage's upgrade adds to each weapon, on the landward side.
+const CUT = mat(0xd9ceb8, { surface: 'cut' });
+
 const KITS = {
   // Loads laid out ready.
   crews(g) {
@@ -615,7 +617,7 @@ const KITS = {
   // Cut stone, stacked for the wall.
   masons(g) {
     const block = blockGeometry(0.3, 0.17, 0.2);
-    for (const [x, y, z] of [[0.78, 0, 0.84], [0.45, 0, 0.84], [0.78, 0, 0.6], [0.62, 0.17, 0.8], [0.78, 0.34, 0.8]]) g.add(part(block, MATS.stone, x, TOP + y, z));
+    for (const [x, y, z] of [[0.78, 0, 0.84], [0.45, 0, 0.84], [0.78, 0, 0.6], [0.62, 0.17, 0.8], [0.78, 0.34, 0.8]]) g.add(part(block, CUT, x, TOP + y, z));
   },
 };
 
