@@ -3,6 +3,8 @@ import { CONFIG } from '../src/config.js';
 import { Game, PHASE } from '../src/game.js';
 import { powerAim } from '../src/powers.js';
 import { makePowerShot, makeJet } from '../src/render/powers.js';
+import { makeProjectile } from '../src/render/weapons.js';
+import { MATS } from '../src/render/models.js';
 import { Recorder, bestShot } from '../src/cinema/recorder.js';
 
 const ERAS = [1, 2, 3, 4, 5, 6];
@@ -174,5 +176,13 @@ describe('Powers on screen', () => {
     let calls = 0;
     makeJet().traverse((o) => (calls += o.isMesh ? 1 : 0));
     expect(calls).toBeLessThanOrEqual(6);
+  });
+});
+
+describe('thrown stones', () => {
+  it('are natural rock, never coursed masonry', () => {
+    for (const stone of [makePowerShot('boulder'), makeProjectile('catapult', 'player'), makeProjectile('trebuchet', 'player')]) {
+      expect(stone.material).toBe(MATS.ammo);
+    }
   });
 });

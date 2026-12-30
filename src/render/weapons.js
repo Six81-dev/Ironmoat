@@ -2,7 +2,7 @@ import { makePowerShot } from './powers.js';
 import * as THREE from 'three';
 import { MATS, part, boxPart, mat, keepApart, mergeByMaterial } from './models.js';
 import { BlockBuilder } from './blocks.js';
-import { TIMBER, METAL, beam, strut, plate, strap, turned, rod, coil, wheel, keg, shotPile, rivets, blockGeometry, fine } from './parts.js';
+import { TIMBER, METAL, beam, strut, plate, strap, turned, rod, coil, wheel, keg, shotPile, rivets, blockGeometry, boulder, fine } from './parts.js';
 import { firstOf } from '../upgrades.js';
 
 // Emplacement models, one per era. Each is a 2x2 footprint centred on the
@@ -96,17 +96,6 @@ function jolt(node, amount) {
     },
   };
 }
-
-const boulder = (r) => {
-  const geo = new THREE.IcosahedronGeometry(r, 1);
-  const p = geo.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const k = 0.92 + 0.12 * Math.sin(p.getX(i) * 31 / r + p.getY(i) * 17 / r + p.getZ(i) * 23 / r);
-    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
-  }
-  geo.computeVertexNormals();
-  return geo;
-};
 
 // ---- I: catapult ---------------------------------------------------------
 
@@ -671,7 +660,7 @@ export function makeProjectile(kind, owner) {
   }
   switch (kind) {
     case 'trebuchet':
-      return part(new THREE.DodecahedronGeometry(0.26), MATS.stoneDark);
+      return part(boulder(0.26), MATS.ammo);
     case 'cannon':
       return part(new THREE.SphereGeometry(0.12, 10, 8), MATS.iron);
     case 'mortar':
@@ -699,6 +688,6 @@ export function makeProjectile(kind, owner) {
       return g;
     }
     default:
-      return part(new THREE.DodecahedronGeometry(0.17), MATS.ammo);
+      return part(boulder(0.17), MATS.ammo);
   }
 }

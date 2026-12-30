@@ -85,6 +85,19 @@ export function plate(g, points, depth, x, y, z, material = TIMBER.oak, bevel = 
   return m;
 }
 
+// A lumpy natural stone of radius r. Pair it with a rock material: the `stone`
+// surface is coursed masonry and shows brick joints on a boulder.
+export const boulder = (r, detail = 1) => {
+  const geo = new THREE.IcosahedronGeometry(r, detail);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const k = 0.92 + 0.12 * Math.sin(p.getX(i) * 31 / r + p.getY(i) * 17 / r + p.getZ(i) * 23 / r);
+    p.setXYZ(i, p.getX(i) * k, p.getY(i) * k, p.getZ(i) * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+};
+
 // A plain chamfered block of iron (or anything), centred.
 export function strap(g, w, h, d, x, y, z, material = METAL.iron) {
   const geo = blockGeometry(w, h, d);

@@ -21,7 +21,7 @@ class Debris {
     rockGeo.computeVertexNormals();
     const plankGeo = new THREE.BoxGeometry(1, 0.25, 0.32);
     this.kinds = {
-      stone: this.makeMesh(scene, rockGeo, pbr(0xffffff, { surface: 'stone', scale: 2 }), shadows),
+      stone: this.makeMesh(scene, rockGeo, pbr(0xffffff, { surface: 'plain', scale: 2.2, normalScale: 1, roughness: 0.95 }), shadows),
       rock: this.makeMesh(scene, rockGeo, pbr(0xffffff, { surface: 'rock', scale: 2 }), shadows),
       wood: this.makeMesh(scene, plankGeo, pbr(0xffffff, { surface: 'wood', scale: 2 }), shadows),
       metal: this.makeMesh(scene, plankGeo, pbr(0x6a6a6e, { surface: 'metal', metalness: 0.8, roughness: 0.5 }), shadows),

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeShip, shipTemplate, turret, WL } from './fleet.js';
 import { MATS, part, boxPart, mat, woodTint, mergeByMaterial } from './models.js';
-import { METAL, turned, rod } from './parts.js';
+import { METAL, turned, rod, boulder } from './parts.js';
 
 // The bosses: each era's flagship drawn larger, with the moving parts that
 // show what it is about to do and where it can be hurt. Everything here is in
@@ -90,7 +90,7 @@ const BUILD = {
     rod(f, [0, 0.46, -0.14], [0, 0.46, 0.14], 0.024, IRON, 7);
     const arm = group(f, 0, 0.46, 0);
     arm.add(boxPart(0.86, 0.05, 0.05, WOOD, -0.2, 0, 0), boxPart(0.2, 0.2, 0.22, IRON, 0.26, -0.06, 0));
-    const stone = part(new THREE.DodecahedronGeometry(0.1), MATS.stoneDark, -0.6, 0.08, 0);
+    const stone = part(boulder(0.1), MATS.ammo, -0.6, 0.08, 0);
     arm.add(stone);
     let swing = 0;
     return (b, open, dt) => {

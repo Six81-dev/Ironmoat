@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MATS, part, boxPart, mat, mergeByMaterial } from './models.js';
+import { boulder } from './parts.js';
 import { WATER_Y } from './terrain.js';
 
 // The special powers on screen: their shots, the mark on the sea that shows
@@ -24,7 +25,7 @@ export function makePowerShot(kind) {
     case 'firepot':
       return part(new THREE.IcosahedronGeometry(0.2, 2), FIRE);
     case 'boulder':
-      return part(new THREE.DodecahedronGeometry(0.75), MATS.stoneDark);
+      return part(boulder(0.75, 3), MATS.ammo);
     case 'chain':
       // Two half balls, joined, tumbling end over end.
       g.userData.pointed = false;
