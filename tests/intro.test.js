@@ -115,11 +115,8 @@ describe('the intro', () => {
   it('leaves out sounds that fell before it could start', () => {
     const count = (from) => {
       const starts = [];
-      const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
-      const node = () => ({ connect() {}, frequency: param(), Q: param(), gain: param(), detune: param(), playbackRate: param(), start: (t) => starts.push(t), stop() {} });
-      const ctx = { createOscillator: node, createGain: node, createBiquadFilter: node, createBufferSource: node };
-      const buf = { duration: 2 };
-      score({ ctx, white: buf, brown: buf, pink: buf }, {}, 10, from);
+      const samples = { pick: () => ({ secs: 2, peak: 0.8 }), start: (clip, dest, { at }) => starts.push(at) };
+      score(samples, {}, 10, from);
       return starts;
     };
     const all = count(0);

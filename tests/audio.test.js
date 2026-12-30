@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { loadAudioSettings, saveAudioSettings, AUDIO_DEFAULTS, sliderGain } from '../src/audio/settings.js';
 import { AudioEngine, softClip } from '../src/audio/engine.js';
 import { Sfx } from '../src/audio/sfx.js';
+import { Samples } from '../src/audio/samples.js';
+import { PACKS } from '../src/audio/clips.js';
 import { SoundDirector } from '../src/audio/director.js';
 import { _test } from '../src/audio/music.js';
 import { Game } from '../src/game.js';
@@ -65,6 +67,13 @@ class FakeContext {
   }
 }
 
+// Sounds whose packs have all arrived.
+const loaded = (e) => {
+  const s = new Samples(e, { fetchFn: null });
+  for (const name of Object.keys(PACKS)) s.packs.set(name, { name });
+  return s;
+};
+
 describe('mixing many sounds', () => {
   const start = (touch) => {
     vi.useFakeTimers();
@@ -113,7 +122,7 @@ describe('mixing many sounds', () => {
 
   it('plays two equal blasts at the same moment once, and a bigger one again', () => {
     const e = start(true);
-    const s = new Sfx(e);
+    const s = new Sfx(e, loaded(e));
     s.explosion(0.5);
     s.explosion(0.5);
     expect(e.playing).toHaveLength(1);

@@ -145,6 +145,7 @@ export class Cinema {
     this.ui.beginFilm(film.kind, this.game, film.shots[0].caption);
     this.sound.beginFilm(film.kind);
     if (film.walls) this.sound.wallsRise(film.walls.secs);
+    if (film.flood) this.sound.flood(this.secs);
     this.pose();
   }
 

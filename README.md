@@ -314,8 +314,11 @@ Siege ends on the winning round's best shot.
 
 ## Sound
 
-Every sound is synthesized live with the Web Audio API; the game ships no audio
-files.
+Effects and ambience are recordings made with ElevenLabs. They ship as a few
+packs in `public/sfx`, each one MP3 with many sounds end to end;
+`src/audio/clips.js` says where each one sits and how loud it plays. An era's
+packs load when it begins, and those of other eras are let go. Common sounds
+have two or three versions, picked at random and never the same twice running.
 
 - **Ambience.** Surf that rolls in wave by wave, gusting wind, gulls, and a low
   murmur of defenders during a siege. Storms add rain and thunder, nights
@@ -390,5 +393,5 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/render/fleet.js` | Era-styled enemy ships |
 | `src/render/world.js` | Three.js scene that mirrors the game state |
 | `src/render/effects.js` | Effects director: explosions, splashes, debris, trails |
-| `src/audio/` | Sound: engine and mixer, synthesized effects, ambience, adaptive music, director that maps game events to sounds, volume controls |
+| `src/audio/` | Sound: engine and mixer, recorded effects and their packs, ambience, adaptive music, director that maps game events to sounds, volume controls |
 | `src/ui.js`, `src/input.js`, `src/main.js` | HUD, mouse and keyboard, main loop |
