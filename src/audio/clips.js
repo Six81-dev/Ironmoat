@@ -109,7 +109,7 @@ export const CLIPS = {
   wallsRise: { pack: 'film', gain: 0.43, takes: [[8.879, 2.383]] },
   flood: { pack: 'film', gain: 1.035, takes: [[11.342, 5.38]] },
   seaLoop: { pack: 'coast', gain: 0.28, takes: [[0.15, 19.0]] },
-  windLoop: { pack: 'coast', gain: 0.35, takes: [[19.43, 14.0]] },
+  windLoop: { pack: 'coast', gain: 0.2, takes: [[19.43, 14.0]] },
   crowdLoop: { pack: 'coast', gain: 0.32, takes: [[33.71, 19.0]] },
   wave: { pack: 'coast', gain: 0.25, takes: [[52.89, 5.553], [58.523, 5.403], [64.006, 5.643]] },
   gull: { pack: 'coast', gain: 0.35, takes: [[69.729, 2.773], [72.582, 2.89], [75.552, 2.823]] },
