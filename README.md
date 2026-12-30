@@ -6,8 +6,8 @@ fleet coming in from the sea. Each campaign stage moves your arsenal forward
 through history, from catapults to guided missiles.
 
 Every model in the game (keeps, walls, catapults, ships, sappers) is built in
-code from primitives, and every texture is painted in code at startup. There are
-no model or image files.
+code from primitives. There are no model files. Surface textures are images
+(`public/textures`), with versions painted in code as a fallback.
 
 ## Status
 
@@ -36,9 +36,10 @@ Add `?debug` to expose the game as `window.ironmoat` in the console.
 
 The look is stylized realism with physically based (PBR) materials:
 
-- **Textures painted in code.** `src/render/texgen.js` paints seamless albedo,
-  normal and occlusion/roughness maps for stone, rock, wood, metal, paint,
-  cloth, shingles, leaves, grass, sand and dirt. Models sample them by triplanar
+- **Surface textures.** Each surface has seamless color, normal and
+  occlusion/roughness images in `public/textures` (`src/render/surfaces.js`),
+  smaller on Low. `src/render/texgen.js` paints a stand-in in code while they
+  load, or for good if they can't. Models sample them by triplanar
   projection, so any primitive gets evenly scaled detail without UVs.
 - **Lighting.** A gradient sky with a sun glow is baked into an environment map
   for reflections and fill light, with soft sun shadows and ACES tone mapping.
@@ -373,6 +374,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/opening/` | The opening film: its script, stages and playback |
 | `src/cinema/` | Films between phases: sight lines, shots, playback, setting |
 | `src/render/models.js` | Procedural models (keeps, banners, claim markers) |
+| `src/render/surfaces.js` | Loads the surface images in `public/textures` |
 | `src/render/texgen.js` | Procedural PBR texture painting (no DOM, testable) |
 | `src/render/materials.js` | PBR material library and the triplanar shader patch |
 | `src/render/quality.js` | Graphics quality tiers and auto-detection |
@@ -382,7 +384,7 @@ drag the music down. Phones get a larger audio buffer and fewer sounds at once.
 | `src/render/ground.js` | Worn paths, craters and per-era ground |
 | `src/render/scenery.js` | Woods, rocks, grass, flowers and beach finds |
 | `src/render/water.js` | Sea shader: waves, depth color, foam, wakes, ripples |
-| `src/render/particles.js` | Billboard particle pools and the procedural atlas |
+| `src/render/particles.js` | Billboard particle pools and their atlas |
 | `src/render/post.js` | Bloom, tone mapping, grade and vignette |
 | `src/render/weapons.js` | Era weapon and projectile models |
 | `src/render/powers.js` | Special power shots, jets and aim marks |
