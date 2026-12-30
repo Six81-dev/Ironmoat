@@ -1,3 +1,4 @@
+import { Samples } from './samples.js';
 import { Sfx } from './sfx.js';
 import { Ambience } from './ambience.js';
 import { Music } from './music.js';
@@ -14,11 +15,12 @@ const TIMED = new Set(['arm', 'siege', 'mend']);
 export class SoundDirector {
   constructor(engine, panAt = () => ({ pan: 0, vol: 1 }), musicOpts = {}) {
     this.e = engine;
-    this.sfx = new Sfx(engine);
-    this.amb = new Ambience(engine);
+    this.samples = new Samples(engine);
+    this.sfx = new Sfx(engine, this.samples);
+    this.amb = new Ambience(engine, this.samples);
     this.music = new Music(engine, musicOpts);
     this.opening = new OpeningTrack(engine, this.music.rec);
-    this.intro = new IntroSound(engine);
+    this.intro = new IntroSound(engine, this.samples);
     this.panAt = panAt;
     this.game = null;
     this.launched = new Set();
@@ -34,12 +36,14 @@ export class SoundDirector {
     this.whistled.clear();
     this.lastTick = 0;
     this.music.setEra(game.era.id);
+    this.samples.era(game.era.id);
     this.music.setMood(MOOD[game.phase] || 'calm');
   }
 
   // Title screen: quiet score in the given era's colours.
   title(eraId) {
     this.music.setEra(eraId);
+    this.samples.era(eraId);
     this.music.setMood('title');
   }
 
@@ -59,6 +63,8 @@ export class SoundDirector {
   // Before the film: nothing plays, and its music loads.
   awaitOpening() {
     this.music.setMood('off');
+    this.samples.era('catapult', ['trebuchet', 'cannon', 'mortar', 'artillery', 'missile']);
+    this.samples.load('intro', 'high'); // wanted at the first tap
     this.opening.load();
   }
 
@@ -110,6 +116,10 @@ export class SoundDirector {
 
   wallsRise(secs) {
     if (this.e.running) this.sfx.wallsRise(secs);
+  }
+
+  flood(secs) {
+    if (this.e.running) this.sfx.flood(secs);
   }
 
   at(x, y) {
@@ -200,8 +210,7 @@ export class SoundDirector {
           s.bossAim(ev.kind, p.pan);
           break;
         case 'bossRam':
-          s.crunch(p.pan, 1, true);
-          s.wallBroken(p.pan, 1);
+          s.ram(p.pan);
           break;
         case 'bossWeak':
           s.emplHit(p.pan, 1);
@@ -215,6 +224,19 @@ export class SoundDirector {
           break;
         case 'quota':
           s.quota();
+          break;
+        case 'dropBlocked':
+          s.blocked();
+          break;
+        case 'fleetWithdraws':
+          s.shipsRetreat();
+          break;
+        case 'crownPassed':
+          s.crownPassed();
+          break;
+        case 'mendResult':
+          // An open castle ends the game, which has its own sting.
+          if (ev.held) s.mended();
           break;
         case 'rotate':
           s.rotate();
@@ -244,6 +266,7 @@ export class SoundDirector {
     }
     const sky = game && playing && (game.phase === 'arm' || game.phase === 'siege') ? game.sky.kind : 'clear';
     const near = game && game.phase === 'siege' ? 1 : 0.4;
+    if (game && playing && game.sky.kind !== 'clear') this.samples.keep('weather');
     this.amb.update({ storm: sky === 'storm' ? near : 0, night: sky === 'night' ? near : 0, siege: !!game && playing && game.phase === 'siege' && !game.warning, era: game ? game.era.id : 'catapult' });
     this.music.update();
   }

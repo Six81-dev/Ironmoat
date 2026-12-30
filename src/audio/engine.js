@@ -11,8 +11,8 @@ import { loadAudioSettings, saveAudioSettings, sliderGain } from './settings.js'
 // instead of dragging the music under. The soft clip rounds off whatever gets
 // past the limiter in its first moments, which would otherwise crackle.
 //
-// Nothing here loads a file: noise buffers and the reverb's impulse response
-// are generated once when audio first unlocks.
+// Recordings arrive on their own (samples.js, recorded.js); the reverb's
+// impulse response and some noise buffers are generated once when audio first unlocks.
 //
 // Browsers (Android Chrome in particular) only let audio start inside a user
 // gesture, so the context is created and resumed on the first tap, click or
